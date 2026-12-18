@@ -67,14 +67,18 @@ MONTH_COLUMN = {"events": "event_ts", "order_lines": "order_ts"}
 # task while the other CPUs wait. KK_EVEN_WRITE=0 restores that, for timing only
 # (experiments/tune_month.sh; results in runtime_report.md).
 WRITE_TASKS = {"events": 4, "order_lines": 1, "rejects": 1}
+PRODUCT_GROUP = 100
 
 
 def create_tables(spark, ns):
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS lake.{ns}")
+    new_events = not spark.catalog.tableExists(f"lake.{ns}.events")
     for name, columns in TABLES.items():
         spark.sql(f"""CREATE TABLE IF NOT EXISTS lake.{ns}.{name} ({columns})
                       USING iceberg PARTITIONED BY ({PARTITIONS[name]})
                       TBLPROPERTIES ('format-version' = '2')""")
+    if new_events:  # a table that already exists is changed only by jobs/group_events_by_product.py
+        group_events_by_product(spark, ns)
     spark.sql(f"""CREATE TABLE IF NOT EXISTS lake.{ns}.wholesale_customers (
                     customer_id BIGINT, reason STRING, added_on DATE) USING iceberg""")
     spark.createDataFrame(R.WHOLESALE_CUSTOMERS, "customer_id bigint, reason string, added_on string") \
@@ -98,6 +102,20 @@ def add_correction_reason(spark, ns):
     return True
 
 
+def group_events_by_product(spark, ns):
+    """From now on, file events by month AND by blocks of 100 product ids (each category is
+    its own range of ids). Changes the table's description only: files already written stay
+    as they are, and each month moves to the new layout when it is next rebuilt."""
+    if has_product_groups(spark, f"lake.{ns}.events"):
+        return False
+    spark.sql(f"ALTER TABLE lake.{ns}.events ADD PARTITION FIELD truncate({PRODUCT_GROUP}, product_id) AS product_group")
+    return True
+
+
+def has_product_groups(spark, table):
+    return "product_group" in spark.table(f"{table}.files").schema["partition"].dataType.names
+
+
 def replace_month(df, table, month, next_month, run_id):
     """Replace one month of `table` with `df`, in a single commit."""
     name = table.split(".")[-1]
@@ -108,8 +126,13 @@ def replace_month(df, table, month, next_month, run_id):
         condition = (col >= F.lit(month).cast("timestamp_ntz")) & (col < F.lit(next_month).cast("timestamp_ntz"))
     writer = df.writeTo(table)
     if os.environ.get("KK_EVEN_WRITE", "1") == "1":
-        # No shuffle before the write: the rows are one month and already evenly spread.
-        writer = (df.coalesce(WRITE_TASKS[name]).writeTo(table)
+        if name == "events" and has_product_groups(df.sparkSession, table):
+            # One task per product group, so one file per group instead of one per group per task.
+            df = df.repartition(16, F.expr(f"product_id div {PRODUCT_GROUP}"))
+        else:
+            # No shuffle before the write: the rows are one month and already evenly spread.
+            df = df.coalesce(WRITE_TASKS[name])
+        writer = (df.writeTo(table)
                   .option("distribution-mode", "none").option("fanout-enabled", "true"))
     writer.option("snapshot-property.run-id", run_id).overwrite(condition)
 

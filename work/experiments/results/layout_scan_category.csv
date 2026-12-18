@@ -1,0 +1,13 @@
+query,layout,files_opened,rows_read
+"month by day, one category",four_files,4,"5,216,165"
+"month by day, one category",daily_partitions,61,"5,216,165"
+"month by day, one category",daily_by_product,31,"5,216,165"
+"month by day, one category",month_and_product_group,4,"910,797"
+"7 days by day, one category",four_files,4,"5,216,165"
+"7 days by day, one category",daily_partitions,14,"1,212,453"
+"7 days by day, one category",daily_by_product,7,"1,212,453"
+"7 days by day, one category",month_and_product_group,4,"910,797"
+"month by day, every category",four_files,4,"5,216,165"
+"month by day, every category",daily_partitions,61,"5,216,165"
+"month by day, every category",daily_by_product,31,"5,216,165"
+"month by day, every category",month_and_product_group,14,"5,216,165"

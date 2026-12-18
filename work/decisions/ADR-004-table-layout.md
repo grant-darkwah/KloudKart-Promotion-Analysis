@@ -1,6 +1,6 @@
 # ADR-004: Keep monthly partitions and four zstd files a month; sort by time in maintenance
 
-- **Status:** Accepted
+- **Status:** Accepted. Partitioning of events changed by ADR-006
 - **Date:** 2026-12-18
 - **Decision owner:** Grant Sarfo Darkwah
 

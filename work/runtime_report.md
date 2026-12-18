@@ -1,13 +1,14 @@
 # Runtime report
 
-*The Pandas baseline, the two runtime targets, file layout and the scale tests are
-measured.*
+*The Pandas baseline, the two runtime targets, file layout, the partition change and the
+scale tests are measured.*
 
 ## Target
 
 - Full rebuild of the curated history in under 20 minutes. **Not met: 51 min** after tuning, 63 min before.
-- One month reprocessed in under 3 minutes, without touching other months. **Met on processing time:** 133-165 s
-  in 8 runs over 5 months. Borderline with Spark's start-up included: 167 s and 181 s.
+- One month reprocessed in under 3 minutes, without touching other months. **Met in most runs,
+  with little room.** Before the partition change: 133-165 s of processing in 8 runs over 5 months.
+  After it: 126, 172 and **184 s (April 2026, missed)**. With Spark's start-up: 140-199 s.
 - Pandas baseline: find where and why it fails, its peak memory, and the largest
   scale it survives.
 
@@ -201,6 +202,56 @@ Code: `experiments/layout_test.py`; raw results: `results/layout_month.csv`,
 - **Limits:** three rounds on a noisy laptop, so differences under about a second are not
   reliable. Spark's "input size" stays near zero for these reads, so rows read come from
   the query plans.
+
+## Partition change: 90-day questions by day and category
+
+Events were regrouped from month only to month and blocks of 100 product IDs (ADR-006).
+First, May 2026 was written in three candidate layouts. Question: one category
+(Groceries), by day. Median of 3 rounds (range in brackets).
+Code: `experiments/layout_test.py write_products`, then `category`; raw results:
+`results/layout_category.csv`, `layout_scan_category.csv`.
+
+| Layout | Files | Rows read, month | Month (s) | Rows read, 7 days | 7 days (s) |
+|---|---|---|---|---|---|
+| Month only | 4 | 5,216,165 | 1.44 (1.41-1.56) | 5,216,165 | 1.79 (1.11-1.84) |
+| Daily, sorted by time | 61 | 5,216,165 | 3.08 (2.53-3.23) | 1,212,453 | 0.83 (0.67-0.98) |
+| Daily, sorted by product | 31 | 5,216,165 | 1.37 (1.32-1.95) | 1,212,453 | 0.73 (0.67-0.90) |
+| **Month and product group** | 14 | 910,797 | 1.30 (1.03-1.57) | 910,797 | 1.25 (0.81-1.86) |
+
+Then the test copy's existing table was changed and March to May 2026 were rebuilt. Old
+and new are the same table, read before and after by time travel, taking turns. 90 days
+(3 March to 31 May 2026), median of 5 rounds. Code: `experiments/partition_change.py`;
+raw results: `results/partition_change.csv`.
+
+| Question | Rows read, old | Rows read, new | Old (s) | New (s) |
+|---|---|---|---|---|
+| One category, by product IDs | 15,116,333 | 2,746,609 | 5.94 (3.32-7.79) | 2.86 (1.26-3.15) |
+| One category, by its name | 15,116,333 | 2,746,609 | 3.77 (2.92-6.21) | 2.51 (1.44-4.71) |
+| Every category | 15,116,333 | 14,170,316 | 9.45 (6.63-12.73) | 8.05 (6.90-8.17) |
+
+- **Only the first question shows a clear time gain.** In the other two the ranges overlap.
+  The rows read do not depend on laptop speed.
+- **Every category:** the 946,017 rows skipped are exactly the searches, which have no product.
+- **History was not rewritten.** The change took 0.5 s on the test copy, with the same files
+  and snapshot. After the rebuilds the other 21 months still had the same 76 files.
+- **Nothing else changed:** events, order lines and rejects for the three rebuilt months
+  match the real tables row for row, and both layouts gave the same answers.
+
+Cost to the monthly build, run one after another on 18 December 2026, about 19:45-20:05 UTC:
+
+| Month | Layout | Processing (s) | With start-up (s) | Writing events (s) | Shuffled for that write (MB) |
+|---|---|---|---|---|---|
+| March | old | 177.7 | 193.9 | 32 | 0 |
+| March | new | 125.9 | 140.1 | 41 | 390 |
+| April | new | **183.5** | 198.7 | not extracted | not extracted |
+| May | new | 171.7 | 189.9 | 62 | 411 |
+| May | old | 148.9 | 170.1 | 33 | 0 |
+
+- **April missed the 3-minute target** on processing time. With start-up, three of the five
+  runs took over 3 minutes: one in the old layout and two in the new.
+- **The new write is slower** (9 and 29 s more here) because rows must first be gathered by
+  product group. Whole-run times do not isolate this: the laptop's speed varied, and March
+  was faster in the new layout. Write times are from Spark's event logs (`stage_report.py`).
 
 ## Scale test: is distributed processing needed?
 

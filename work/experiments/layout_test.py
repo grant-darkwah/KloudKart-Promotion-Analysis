@@ -3,6 +3,7 @@
     spark-submit /home/jovyan/work/experiments/layout_test.py write   once: copy May 2026 events in five other layouts to lake.layout_test
     spark-submit /home/jovyan/work/experiments/layout_test.py month   time queries on May 2026 in seven layouts
     spark-submit /home/jovyan/work/experiments/layout_test.py scan    files opened and rows read by the same queries
+    spark-submit /home/jovyan/work/experiments/layout_test.py write_products, then category    the same for questions about one category
     spark-submit /home/jovyan/work/experiments/layout_test.py full    time queries on the 24-month tables: one or four files a month
 
 The real table holds May as one file and lake.kloudkart_tune holds the same rows as
@@ -30,23 +31,38 @@ REAL, TUNE, TEST = "lake.kloudkart.events", "lake.kloudkart_tune.events", "lake.
 window = lambda a, b: f"event_ts >= timestamp_ntz'{a}' AND event_ts < timestamp_ntz'{b}'"  # noqa: E731
 MAY = window("2026-05-01", "2026-06-01")
 HASH = "SELECT count(*), sum(cast(xxhash64(*) AS decimal(38,0))) FROM "
+# Each category is one unbroken range of product ids, so product_id can stand in for it.
+GROCERIES = "product_id BETWEEN 10913 AND 11200"
+BY_PRODUCT = ["daily_by_product", "month_and_product_group"]
 WRITTEN = ["four_snappy", "four_gzip", "200_small_files", "four_by_time", "daily_partitions"]
 
 
-def write():
+def write(names):
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {TEST}")
     src = spark.table(TUNE).where(MAY)
     by_time = lambda n: src.repartitionByRange(n, "event_ts").sortWithinPartitions("event_ts")  # noqa: E731
     how = {"four_snappy": (src.coalesce(4), None, "snappy"), "four_gzip": (src.coalesce(4), None, "gzip"),
            "200_small_files": (src.repartition(200), None, "zstd"), "four_by_time": (by_time(4), None, "zstd"),
-           "daily_partitions": (by_time(31), F.days("event_ts"), "zstd")}
+           "daily_partitions": (by_time(31), F.days("event_ts"), "zstd"),
+           # exact days per task, so one file a day
+           "daily_by_product": (src.repartition(16, F.to_date("event_ts")).sortWithinPartitions(F.to_date("event_ts"), "product_id"),
+                                F.days("event_ts"), "zstd"),
+           # product ids in groups of 100: about 13 files a month
+           "month_and_product_group": (src.withColumn("_g", F.expr("product_id div 100")).repartition(16, "_g")
+                                       .sortWithinPartitions("_g", "event_ts").drop("_g"), "truncate(100, product_id)", "zstd")}
     want = tuple(spark.sql(f"{HASH} {REAL} WHERE {MAY}").first())
-    for name in WRITTEN:
+    for name in names:
         df, by, codec = how[name]
         w = (df.writeTo(f"{TEST}.{name}").using("iceberg").tableProperty("write.parquet.compression-codec", codec)
              .tableProperty("write.distribution-mode", "none").tableProperty("write.spark.fanout.enabled", "true"))
         t0 = time.time()
-        (w.partitionedBy(by) if by is not None else w).createOrReplace()
+        if isinstance(by, str):  # the DataFrame writer does not know truncate(), SQL does
+            spark.sql(f"""CREATE OR REPLACE TABLE {TEST}.{name} ({', '.join(f'{c} {k}' for c, k in src.dtypes)}) USING iceberg
+                          PARTITIONED BY ({by}) TBLPROPERTIES ('write.parquet.compression-codec' = '{codec}',
+                          'write.distribution-mode' = 'none', 'write.spark.fanout.enabled' = 'true')""")
+            df.writeTo(f"{TEST}.{name}").append()
+        else:
+            (w.partitionedBy(by) if by is not None else w).createOrReplace()
         took = time.time() - t0
         same = tuple(spark.sql(f"{HASH} {TEST}.{name}").first()) == want
         print(f"{name}: written in {took:.0f}s, rows {'SAME' if same else 'DIFFERENT'}", flush=True)
@@ -62,7 +78,7 @@ def run(sql, group):
 def scan(tables, queries):
     """Files opened and rows read, from each query plan's own counters. (Spark's 'input size' stays near 0 for Iceberg.)"""
     api = f"http://localhost:{sc.uiWebUrl.rsplit(':', 1)[1]}/api/v1/applications/{sc.applicationId}/sql?details=true&length=1000"
-    with open("/home/jovyan/work/experiments/results/layout_scan.csv", "w", newline="") as f:
+    with open(f"/home/jovyan/work/experiments/results/layout_scan{'_category' if part == 'category' else ''}.csv", "w", newline="") as f:
         out = csv.writer(f)
         out.writerow(["query", "layout", "files_opened", "rows_read"])
         for q, sql in queries.items():
@@ -103,7 +119,17 @@ def measure(tables, queries, month=None):
 by_product = "SELECT to_date(event_ts), product_id, count(*) FROM {t} WHERE %s GROUP BY 1, 2"
 three_hours = "SELECT product_id, event_type, count(*) FROM {t} WHERE %s GROUP BY 1, 2"
 if part == "write":
-    write()
+    write(WRITTEN)
+elif part == "write_products":
+    write(sys.argv[2:] or BY_PRODUCT)
+elif part == "category":
+    tables = {"four_files": TUNE, "daily_partitions": f"{TEST}.daily_partitions", **{n: f"{TEST}.{n}" for n in BY_PRODUCT}}
+    daily = "SELECT to_date(event_ts), event_type, count(*) FROM {t} WHERE %s GROUP BY 1, 2"
+    queries = {"month by day, one category": daily % f"{MAY} AND {GROCERIES}",
+               "7 days by day, one category": daily % f"{window('2026-05-11', '2026-05-18')} AND {GROCERIES}",
+               "month by day, every category": daily % MAY}
+    scan(tables, queries)
+    measure(tables, queries, month=(2026 - 1970) * 12 + 4)
 elif part in ("month", "scan"):
     tables = {"one_file": REAL, "four_files": TUNE, **{n: f"{TEST}.{n}" for n in WRITTEN}}
     queries = {"3 hours": three_hours % window("2026-05-14 12:00", "2026-05-14 15:00"),
