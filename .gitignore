@@ -1,0 +1,19 @@
+# Secrets: never committed
+.env
+
+# Python and notebook leftovers
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Local Spark leftovers
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Output of the baseline script, overwritten by every run
+work/baseline_report.csv
+
+# Test output
+work/tests/output/

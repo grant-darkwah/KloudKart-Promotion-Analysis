@@ -1,0 +1,125 @@
+"""Check every raw file BEFORE reading any rows, and stop loudly on a surprise.
+
+Reads only Parquet footers and CSV headers, so it is quick. It answers:
+  - Is every file one we expect, in a folder we recognise?
+  - Does every file have exactly the columns and types its platform should have?
+It also returns each file's row count, used to reconcile raw rows with the tables.
+"""
+
+import csv
+import re
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+import pyarrow.parquet as pq
+
+from lib import schemas as S
+
+
+class ContractError(Exception):
+    """The raw exports are not what this pipeline was built for."""
+
+
+@dataclass(frozen=True)
+class RawFile:
+    path: str
+    source: str      # events | orders
+    platform: str    # old | new
+    folder_date: date
+    rows: int
+
+
+PATTERNS = [
+    (re.compile(r"clickstream/year=(\d{4})/month=(\d{2})/[^/]+\.parquet$"), "events", "old"),
+    (re.compile(r"clickstream/ingest_date=(\d{4})-(\d{2})-(\d{2})/[^/]+\.parquet$"), "events", "new"),
+    (re.compile(r"orders/export_date=(\d{4})-(\d{2})-(\d{2})/[^/]+\.parquet$"), "orders", None),
+]
+EXPECTED = {
+    ("events", "old"): S.CLICKSTREAM_OLD, ("events", "new"): S.CLICKSTREAM_NEW,
+    ("orders", "old"): S.ORDERS_OLD, ("orders", "new"): S.ORDERS_NEW,
+}
+REFERENCE = {"reference/products.parquet", "reference/promotions.csv",
+             "corrections/finance_corrections.csv"}
+
+
+def _classify(relative):
+    for pattern, source, platform in PATTERNS:
+        m = pattern.search(relative)
+        if m:
+            parts = [int(x) for x in m.groups()] + [1]
+            folder_date = date(parts[0], parts[1], parts[2])
+            if platform is None:
+                platform = "old" if folder_date.isoformat() < S.ORDERS_NEW_FROM else "new"
+            return source, platform, folder_date
+    return None
+
+
+def _schema_problem(path, expected):
+    found = [(f.name, str(f.type)) for f in pq.read_schema(path)]
+    wanted = [(f.name, S.arrow_type(f.dataType)) for f in expected.fields]
+    if found == wanted:
+        return None
+    lines = []
+    for name in sorted({n for n, _ in found} | {n for n, _ in wanted}):
+        have, want = dict(found).get(name), dict(wanted).get(name)
+        if have != want:
+            lines.append(f"    column {name!r}: expected {want or 'nothing'}, found {have or 'nothing'}")
+    if not lines:
+        lines.append("    same columns, different order")
+    return "\n".join(lines)
+
+
+def check_raw_files(root):
+    """Return every raw data file, or raise ContractError listing every problem."""
+    root = Path(root)
+    problems, found = [], []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if p.is_dir() or any(part.startswith((".", "_")) for part in p.relative_to(root).parts):
+            continue
+        if rel in REFERENCE:
+            continue
+        kind = _classify(rel)
+        if kind is None:
+            problems.append(f"  {rel}: not a file or folder this pipeline knows")
+        else:
+            found.append((str(p), *kind))
+
+    def inspect(item):
+        path, source, platform, folder_date = item
+        problem = _schema_problem(path, EXPECTED[(source, platform)])
+        rows = pq.ParquetFile(path).metadata.num_rows if problem is None else 0
+        return item, problem, rows
+
+    files = []
+    with ThreadPoolExecutor(16) as pool:
+        for (path, source, platform, folder_date), problem, rows in pool.map(inspect, found):
+            rel = Path(path).relative_to(root).as_posix()
+            if problem:
+                problems.append(f"  {rel} ({platform} platform {source}):\n{problem}")
+            else:
+                files.append(RawFile(path, source, platform, folder_date, rows))
+
+    for rel, header in (("reference/promotions.csv", S.PROMOTIONS_HEADER),
+                        ("corrections/finance_corrections.csv", S.CORRECTIONS_HEADER)):
+        with open(root / rel, newline="") as f:
+            got = next(csv.reader(f))
+        if got != header:
+            problems.append(f"  {rel}: header is {got}, expected {header}")
+    try:
+        products = [(f.name, str(f.type)) for f in pq.read_schema(root / "reference/products.parquet")]
+        if products != [(f.name, S.arrow_type(f.dataType)) for f in S.PRODUCTS.fields]:
+            problems.append(f"  reference/products.parquet: columns are {products}")
+    except FileNotFoundError:
+        problems.append("  reference/products.parquet: missing")
+
+    if problems:
+        raise ContractError(
+            f"STOPPED: {len(problems)} raw file(s) under {root} do not match the expected layout.\n"
+            "Nothing was read or written. Fix or remove these files, or update lib/schemas.py\n"
+            "after checking what changed:\n" + "\n".join(problems))
+    if not files:
+        raise ContractError(f"STOPPED: no raw files found under {root}")
+    return files
