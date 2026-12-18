@@ -1,0 +1,3 @@
+# Single-machine experiment only. In the container:
+#   pip install --target /home/jovyan/work/.tools -r /home/jovyan/work/experiments/requirements.txt
+duckdb==2.0.1

@@ -17,3 +17,6 @@ work/baseline_report.csv
 
 # Test output
 work/tests/output/
+
+# Packages for the single-machine experiment (work/experiments/requirements.txt)
+work/.tools/

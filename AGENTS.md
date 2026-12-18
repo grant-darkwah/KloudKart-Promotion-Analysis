@@ -13,8 +13,8 @@ Update **Status** whenever a step finishes.
 | 3 | Curated tables (+ first runbook) | Done, signed off 2026-12-18 |
 | 4 | Corrections and promotion table | Done, signed off 2026-12-18 |
 | 5 | Measure and tune | Measured: one month under 3 min; full rebuild 51 min, target missed and explained in `runtime_report.md`; layout in ADR-004. "After" Spark UI screenshots still wanted |
-| 6 | Is distributed processing needed? | In progress |
-| 7 | Mid-project changes and maintenance | Not started |
+| 6 | Is distributed processing needed? | Done: no cluster, ADR-005 |
+| 7 | Mid-project changes and maintenance | In progress |
 | 8 | Drills | Not started |
 | 9 | Finish documents and improvement | Not started |
 

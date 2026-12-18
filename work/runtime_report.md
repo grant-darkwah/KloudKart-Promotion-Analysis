@@ -1,7 +1,7 @@
 # Runtime report
 
-*In progress. The Pandas baseline, the two runtime targets and file layout are
-measured. The scale tests are still to come.*
+*The Pandas baseline, the two runtime targets, file layout and the scale tests are
+measured.*
 
 ## Target
 
@@ -96,14 +96,12 @@ difference of 0.
    least 30%. (The first build used 8,637.)
 2. **Most of it is two steps per month:** read, clean and hold the month in memory,
    then write it out (`experiments/stage_report.py build_history-all 1 45`).
-3. **The laptop is part of it, but we cannot say how much.** Similar months ran at very
-   different speeds: 2025-09 to 2026-01 took 148-210 s, 2026-03 to 2026-07 took
-   81-92 s. November 2025 took 169 s in this run and 133 s on its own later. Four
-   CPUs also means half of a four-core processor's eight threads. A faster
-   processor should use fewer CPU-seconds, but we have not run it on one.
-4. **The laptop does not explain all of it.** If every month had run at the speed of
-   those five fastest recent months (16 s per million rows), the rebuild would still
-   take about 31 minutes. This is an estimate from their times, not a measurement.
+3. **The laptop is part of it, but not the main reason.** Similar months ran at
+   different speeds: November 2025 took 169 s in this run and 133 s on its own later.
+   But on the same laptop, with the same limits, a single-machine engine did the same
+   cleaning in 10.9 minutes (see Scale test). Even if every month had run at the speed of
+   our five fastest recent ones, we estimate this rebuild at about 31 minutes.
+4. **CPUs wait.** The run used 56% of the time its four CPUs offered.
 
 **Not tried:** writing each month to an Iceberg branch, checking it there and then
 publishing it. That would avoid holding the month in memory, the most promising
@@ -204,6 +202,48 @@ Code: `experiments/layout_test.py`; raw results: `results/layout_month.csv`,
   reliable. Spark's "input size" stays near zero for these reads, so rows read come from
   the query plans.
 
+## Scale test: is distributed processing needed?
+
+The same rebuild written for DuckDB 2.0.1, which runs inside one ordinary program:
+same raw files, file check, cleaning rules, value checks and corrections
+(`experiments/single_machine.py`). It writes plain Parquet, not Iceberg tables.
+
+| Data | Engine and limits | 24 months | Peak memory | CPU-seconds |
+|---|---|---|---|---|
+| Today | Pandas script as supplied, 2 CPUs, 2 GB | Killed, out of memory | 2,024 MB | not measured |
+| Today | Spark, 4 CPUs, 6 GB | 51.0 min | not measured | 6,823 |
+| Today | DuckDB, 4 CPUs, 6 GB | **10.9 min** | 2,588 MB | 2,125 |
+| Today | DuckDB, 2 CPUs, 2 GB | 20.3 min | 1,434 MB | 1,915 |
+| 3x | Spark, 4 CPUs, 6 GB | **about 3.7 hours (estimate)** | not measured | not measured |
+| 3x | DuckDB, 4 CPUs, 6 GB | **34.3 min** | 4,096 MB | 6,929 |
+
+Time for one month at 3x:
+
+| Month | Spark | DuckDB | DuckDB is faster by |
+|---|---|---|---|
+| 2025-07 | 565 s | 77 s | 7.4 times |
+| 2025-12 (largest) | 760 s | 118 s | 6.4 times |
+| 2026-05 | 655 s | 94 s | 7.0 times |
+
+- **Rows:** at today's volume, DuckDB's 24 months equal the real tables in every event and
+  order line, and in every reject except the raw text, which is not compared because the
+  engines write JSON differently (`tests/check_single_machine.py`). At 3x every month's
+  counts are exactly three times today's. Both volumes reconcile with a difference of 0.
+  The 2 GB run gave the same rows as the 6 GB run.
+- **How 3x was made:** the generator stops at 2, so each raw file holds its rows plus two
+  copies with their own event, session and order ids (`experiments/make_3x.py`).
+  339.7 million raw rows in the same 9,254 files. Customers and products were not
+  multiplied, and Finance's corrections match the original lines only.
+- **The Spark 3x total is an estimate:** 1,981 s for 50.0 million rows over three months,
+  applied to all 339.7 million.
+- **One run each,** on a laptop whose speed varies. The gaps here are far larger than that
+  variation.
+- **Not like for like:** Iceberg commits, snapshots and the run log are included for Spark
+  only. The Spark job also holds each month in memory, which could be improved.
+- **Spark here is one machine too** (local mode). This test shows the work fits on one
+  machine. It does not measure a cluster.
+- Raw results: `results/single_machine_runs.csv`.
+
 ## Caveats
 
 - `tests/check_rules.py` ran out of Java memory once (18 December 2026, exit code
@@ -213,7 +253,7 @@ Code: `experiments/layout_test.py`; raw results: `results/layout_month.csv`,
   extrapolated from 2% scale and from the point where the full run was killed.
 - This shows that *this script* does not fit on the laptop. It does not show that
   the *job* needs a cluster. The full history is about 2.1 GB on disk, and a
-  better single-machine version is tested separately.
+  better single-machine version does it in 2 GB (see Scale test).
 - Run times near the memory limit varied widely (107-206 s at 2.5%), and the
   cause was not investigated.
 - A first run at 2% (190 s) is excluded because the data generator was running at

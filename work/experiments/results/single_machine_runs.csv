@@ -1,0 +1,6 @@
+finished,label,data,months,threads,memory,seconds,check_s,slowest_month_s,cpu_s,peak_mb
+2026-12-18T14:43:21Z,first_test,/home/jovyan/data/history,4,4,4GB,148.3,21.6,36.6,460,2159
+2026-12-18T15:02:46Z,1x,/home/jovyan/data/history,24,4,4GB,654.1,17.6,55.9,2125,2588
+2026-12-18T15:35:36Z,3x_try,/home/jovyan/lake/experiments/raw_3x,1,4,4GB,116.2,22.3,91.8,383,3633
+2026-12-18T15:56:14Z,1x_2cpu_2gb,/home/jovyan/data/history,24,2,1200MB,1218.7,33.7,79.6,1915,1434
+2026-12-18T17:09:25Z,3x,/home/jovyan/lake/experiments/raw_3x,24,4,4GB,2057.7,22.8,154.7,6929,4096
