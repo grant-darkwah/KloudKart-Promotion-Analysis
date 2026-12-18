@@ -49,7 +49,8 @@ TABLES = {
         raw_customer_id   STRING    COMMENT 'Customer id as the platform wrote it',
         export_date       DATE      COMMENT 'Export this line was taken from (the latest one holding it)',
         exported_at       TIMESTAMP_NTZ,
-        source_file       STRING""",
+        source_file       STRING,
+        correction_reason STRING    COMMENT 'Why Finance corrected the discount. NULL = never corrected'""",
     "rejects": """
         source        STRING    COMMENT 'events or orders',
         reject_reason STRING,
@@ -84,6 +85,17 @@ def create_tables(spark, ns):
                     run_id STRING, job STRING, step STRING, at TIMESTAMP, month DATE,
                     rows_read BIGINT, rows_curated BIGINT, rows_rejected BIGINT,
                     details STRING, message STRING) USING iceberg""")
+
+
+def add_correction_reason(spark, ns):
+    """Add order_lines.correction_reason to a table made before it existed. Changes the
+    table's description only: no data file is rewritten, and old rows read as NULL."""
+    table = f"lake.{ns}.order_lines"
+    if "correction_reason" in spark.table(table).columns:
+        return False
+    spark.sql(f"""ALTER TABLE {table} ADD COLUMN correction_reason STRING
+                  COMMENT 'Why Finance corrected the discount. NULL = never corrected'""")
+    return True
 
 
 def replace_month(df, table, month, next_month, run_id):

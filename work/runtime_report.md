@@ -249,6 +249,13 @@ Time for one month at 3x:
 - `tests/check_rules.py` ran out of Java memory once (18 December 2026, exit code
   52) after 7 of its 9 checks in one session. The last two passed in a fresh
   session with `--only F-08 Rejects`. The cause was not investigated.
+- **The laptop's speed changes during the day.** March 2026 took 133 s of processing at
+  about 13:45 and 295 s at about 17:40 UTC on 18 December 2026, with identical events.
+  The event stages, whose code had not changed, read and shuffled the same amounts but
+  used about twice the CPU-seconds (the whole run: 276 and 601). Nothing else heavy was
+  running. A fixed counting loop run straight after also slowed, from 6.6 to 9.1 s over
+  three tries. Heat is the likely cause, but was not measured. Compare only runs made
+  close together.
 - Full-scale memory need is an **estimate**, not a measurement: about 45-70 GB,
   extrapolated from 2% scale and from the point where the full run was killed.
 - This shows that *this script* does not fit on the laptop. It does not show that

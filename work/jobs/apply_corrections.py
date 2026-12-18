@@ -38,6 +38,8 @@ def main():
     with job.logged_run(spark, ns, JOB, f"data={args.data}") as run:
         corrections.read_listed(spark, args.data).createOrReplaceTempView("listed")
         spark.sql(f"ALTER TABLE {orders} CREATE TAG IF NOT EXISTS {TAG}")
+        if T.add_correction_reason(spark, ns):
+            print("added the correction_reason column")
         corrections.judge(spark, orders, TAG)
         corrections.record(spark, listed)
         before, after = corrections.merge(spark, orders, TAG)

@@ -25,7 +25,7 @@ for table, month in (("events", "event_ts"), ("order_lines", "order_ts"), ("reje
     real = spark.table(f"lake.{args.namespace}.{table}")
     months = sorted(p.stem for p in Path(args.out, table).glob("*.parquet"))
     mine = spark.read.schema(real.schema).parquet(*(f"{args.out}/{table}/{m}.parquet" for m in months))
-    cols = [c for c in real.columns if c != "raw_record"]
+    cols = [c for c in real.columns if c not in ("raw_record", "correction_reason")]  # reason: added in Milestone 7
     # Date ranges, so Iceberg skips the other months.
     kind = "date" if table == "rejects" else "timestamp_ntz"
     wanted = " OR ".join(f"({month} >= {kind}'{m}-01' AND {month} < add_months(date'{m}-01', 1))" for m in months)

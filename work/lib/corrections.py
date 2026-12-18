@@ -31,16 +31,18 @@ def read_listed(spark, root):
 
 def usable(spark, root):
     """At most one correction per order line."""
-    return read_listed(spark, root).where("copy = 1").select("order_id", "line_no", "correct_discount_ghs")
+    return read_listed(spark, root).where("copy = 1").select(
+        "order_id", "line_no", "correct_discount_ghs", F.col("reason").alias("correction_reason"))
 
 
 def apply_to(lines, fixes):
-    """Correct the discount on curated lines. Never adds or removes a row."""
+    """Correct the discount on curated lines and say why. Never adds or removes a row."""
     columns = lines.columns
     return (lines.join(F.broadcast(fixes), ["order_id", "line_no"], "left")
             .withColumn("discount_ghs", F.when(F.col("reject_reason").isNull() & F.col("correct_discount_ghs").isNotNull(),
                                                F.col("correct_discount_ghs")).otherwise(F.col("discount_ghs")))
-            .select(*columns))
+            .withColumn("correction_reason", F.when(F.col("reject_reason").isNull(), F.col("correction_reason")))
+            .select(*columns, "correction_reason"))
 
 
 # --- Merging into the existing table (jobs/apply_corrections.py) -------------
@@ -70,16 +72,17 @@ def record(spark, listed):
 
 
 def merge(spark, orders, tag):
-    """Correct the discounts in one commit, then check the result. Returns rows before and after."""
+    """Correct the discounts, and record why, in one commit, then check the result. Returns rows before and after."""
     rows_before = spark.table(orders).count()
     spark.sql(f"""MERGE INTO {orders} t
-                  USING (SELECT order_id, line_no, correct_discount_ghs FROM judged WHERE outcome = 'applied') c
+                  USING (SELECT order_id, line_no, correct_discount_ghs, reason FROM judged WHERE outcome = 'applied') c
                   ON t.order_id = c.order_id AND t.line_no = c.line_no
-                  WHEN MATCHED AND t.discount_ghs <> c.correct_discount_ghs
-                  THEN UPDATE SET discount_ghs = c.correct_discount_ghs""")
+                  WHEN MATCHED AND NOT (t.discount_ghs <=> c.correct_discount_ghs AND t.correction_reason <=> c.reason)
+                  THEN UPDATE SET discount_ghs = c.correct_discount_ghs, correction_reason = c.reason""")
 
     wrong = spark.sql(f"""SELECT count(*) n FROM judged j LEFT JOIN {orders} o USING (order_id, line_no)
-                          WHERE j.outcome = 'applied' AND NOT (o.discount_ghs <=> j.correct_discount_ghs)""").first().n
+                          WHERE j.outcome = 'applied' AND NOT (o.discount_ghs <=> j.correct_discount_ghs
+                                                             AND o.correction_reason <=> j.reason)""").first().n
     rows_after = spark.table(orders).count()
     if wrong or rows_after != rows_before:
         raise RuntimeError(f"After the merge {wrong} line(s) are still wrong; rows {rows_before} -> {rows_after}. "
