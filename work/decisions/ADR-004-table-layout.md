@@ -1,6 +1,7 @@
 # ADR-004: Keep monthly partitions and four zstd files a month; sort by time in maintenance
 
-- **Status:** Accepted. Partitioning of events changed by ADR-006
+- **Status:** Accepted. Partitioning of events changed by ADR-006, which also
+  reduces what sorting by time saves (`runtime_report.md`, Maintenance)
 - **Date:** 2026-12-18
 - **Decision owner:** Grant Sarfo Darkwah
 

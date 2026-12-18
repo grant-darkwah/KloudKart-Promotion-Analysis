@@ -47,6 +47,8 @@ the old layout until their month is rebuilt or compacted.
 - **What this costs:** writing a month of events took 41 s against 32 s (March) and 62 s
   against 33 s (May). April took 184 s of processing, over the 3-minute target.
   Files per month go from 4 to 14, the smallest about 0.1 MB.
+- **Short windows lose out:** each file now covers a whole month, so a 3-hour question reads
+  the whole month even when sorted: 0.80 s against 0.48 s for monthly files sorted by time.
 - **What it costs the client if I am wrong:** slower month rebuilds and slightly more files.
   No figure changes: every row was checked to be the same.
 - **What would make me revisit this:** month rebuilds that regularly pass 3 minutes, mostly

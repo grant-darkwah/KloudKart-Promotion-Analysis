@@ -1,0 +1,13 @@
+query,layout,files_opened,rows_read
+3 hours,four_by_time,1,"1,307,709"
+3 hours,groups_unsorted,14,"5,216,165"
+3 hours,groups_sorted,14,"5,216,165"
+3 hours,groups_small_blocks,14,"198,617"
+"3 hours, one category",four_by_time,1,"1,307,709"
+"3 hours, one category",groups_unsorted,4,"910,797"
+"3 hours, one category",groups_sorted,4,"910,797"
+"3 hours, one category",groups_small_blocks,4,"51,663"
+"month, one category",four_by_time,4,"5,216,165"
+"month, one category",groups_unsorted,4,"910,797"
+"month, one category",groups_sorted,4,"910,797"
+"month, one category",groups_small_blocks,4,"910,797"

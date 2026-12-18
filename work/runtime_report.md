@@ -253,6 +253,40 @@ Cost to the monthly build, run one after another on 18 December 2026, about 19:4
   product group. Whole-run times do not isolate this: the laptop's speed varied, and March
   was faster in the new layout. Write times are from Spark's event logs (`stage_report.py`).
 
+## Maintenance
+
+`jobs/maintain_tables.py`, run on the real tables on 18 December 2026: merge and sort,
+forget versions older than 30 days (always keeping the last 5), delete leftover files
+older than 72 hours. Checked with `tests/check_maintenance.py`: events, order lines and
+rejects hold identical rows in every month, and the version tagged
+`before_finance_corrections` is still readable.
+
+| Real events table | Before | After |
+|---|---|---|
+| Files in the current version | 28 | 336 (14 a month) |
+| Size of the current version | 2,026 MB | 1,628 MB |
+| Size with all kept versions | 2,397 MB | 4,025 MB |
+| 90 days, one category, median of 5 (range) | 2.26 s (1.95-3.41) | 1.39 s (0.82-2.48) |
+
+- **The file count went up, on purpose:** one file per product group and month. The run log
+  went from 59 files to 1. Order lines and rejects had nothing to merge.
+- **Time:** 27 minutes for 24 months of events, 44-114 s a month, one commit each.
+- **The two speeds overlap**, so the gain in seconds is likely but not certain.
+- **Expiry and clean-up removed nothing here**, because nothing was old enough. Storage falls
+  only when the old versions pass 30 days and the job is run again.
+- **Their effect was shown on a two-month test copy**, keeping only the newest version: events
+  went from 319 to 154 MB with all versions counted. The tagged order lines stayed
+  readable. A planted 5-day-old leftover file was deleted; a new one was left alone.
+- **Compaction settings**, one run each on different months of a test copy: default 90 s;
+  sort in 8 pieces 66 s (used); 8 MB target files 69 s, but 26 files instead of 14.
+- **Sorting by time helps less than in the old layout.** A 3-hour question on May 2026 reads all
+  5,216,165 rows, sorted or not, because each file now covers the whole month: 0.80 s
+  sorted, 1.15 s unsorted, 0.48 s for the old layout sorted by time. Files are 12% smaller.
+  Cutting files into 2 MB blocks read only 198,617 rows but took 2.77 s, so it was dropped.
+  Raw results: `results/layout_sorted.csv`, `layout_scan_sorted.csv`.
+- **A rebuilt month stays unsorted.** The job looks for old layouts and extra files, not for
+  missing sorting, so such a month is correct but slightly larger.
+
 ## Scale test: is distributed processing needed?
 
 The same rebuild written for DuckDB 2.0.1, which runs inside one ordinary program:

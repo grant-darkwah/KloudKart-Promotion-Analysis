@@ -112,3 +112,27 @@ Use this when a run *succeeded* but produced wrong numbers.
 
 Rolling back does not delete anything: the bad version stays in the table's
 history until snapshot expiry removes it.
+
+**How far back you can go:** maintenance forgets versions older than 30 days, but always
+keeps the last 5 and any tagged version. Before relying on an older version, tag it:
+
+```sql
+ALTER TABLE lake.kloudkart.events CREATE TAG `keep_this` AS OF VERSION <snapshot_id>
+```
+
+## 6. Run maintenance
+
+Run it when no other job is writing. Look first (changes no data), then run:
+
+```bash
+docker compose exec spark spark-submit /home/jovyan/work/jobs/maintain_tables.py --namespace kloudkart --steps look
+docker compose exec spark spark-submit /home/jovyan/work/jobs/maintain_tables.py --namespace kloudkart --steps compact,expire,orphans
+```
+
+- No row changes. The job stops if a step changes the row count or the tags.
+- **If it is killed during `compact`,** finished months stay finished and the others are
+  untouched. Run it again: it continues with the months still to do.
+- Files left by a killed write are deleted by `orphans` once they are 72 hours old.
+  Never go below 24 hours: a younger file may belong to a write still running.
+- To check every row, run `tests/check_maintenance.py --namespace kloudkart save` before
+  and the same with `check` after (about 8 minutes).

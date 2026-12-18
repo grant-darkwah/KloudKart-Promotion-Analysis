@@ -14,7 +14,7 @@ Update **Status** whenever a step finishes.
 | 4 | Corrections and promotion table | Done, signed off 2026-12-18 |
 | 5 | Measure and tune | Measured: one month about 3 min (126-184 s since ADR-006, April 2026 missed); full rebuild 51 min, target missed and explained in `runtime_report.md`; layout in ADR-004. "After" Spark UI screenshots still wanted |
 | 6 | Is distributed processing needed? | Done: no cluster, ADR-005 |
-| 7 | Mid-project changes and maintenance | Correction reason added; events grouped by month and product group (ADR-006). Next: maintenance job |
+| 7 | Mid-project changes and maintenance | Done, awaiting sign-off: correction reason, events by month and product group (ADR-006), maintenance job run on the real tables |
 | 8 | Drills | Not started |
 | 9 | Finish documents and improvement | Not started |
 
