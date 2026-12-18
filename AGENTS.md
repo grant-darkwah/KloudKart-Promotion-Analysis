@@ -16,7 +16,7 @@ Update **Status** whenever a step finishes.
 | 6 | Is distributed processing needed? | Done: no cluster, ADR-005 |
 | 7 | Mid-project changes and maintenance | Done: correction reason, events by month and product group (ADR-006), maintenance job run on the real tables. Signed off 2026-12-18 |
 | 8 | Drills | Rehearsed on test copies, runbook version 2. Real drills still to come |
-| 9 | Finish documents and improvement | Not started |
+| 9 | Finish documents and improvement | Client memo drafted, awaiting review |
 
 ## The goal
 
