@@ -1,7 +1,7 @@
 # Data findings — Kloud Kart
 
 *Every raw source examined; reconciliation complete for the first full build.
-Finance's corrections are added in Milestone 4.*
+Finance's corrections are applied (F-05).*
 
 ## Summary
 
@@ -78,8 +78,8 @@ Ranked by how far each would move the promotion results if missed.
 - **How I detected it:** counted promotion lines with no discount, by promotion and channel.
 - **Scale:** 1,884 lines, all in this one sale.
 - **Effect on the client's number:** net revenue for that sale is too high, so it looks more profitable than it was.
-- **What I did about it:** Finance's correction list covers all 1,884 lines. Applied in the corrections step.
-- **Residual risk:** the list is 1,891 rows: two lines are listed twice and five rows name orders that do not exist.
+- **What I did about it:** Finance's correction list covers all 1,884 lines, each at 25% of the line. Applied on 18 December 2026: the sale's discounts rise from GHS 330,590.75 to 678,173.26, and its net revenue falls by GHS 347,582.51 (15%), from 2,382,056.08 to 2,034,473.57 (all order statuses, wholesale included). The earlier figures remain available under the tag `before_finance_corrections`.
+- **Residual risk:** the list is 1,891 rows: two lines are listed twice (applied once) and five rows, worth GHS 1,136, name orders that do not exist (not applied; a question for Finance).
 
 ### F-06: February 2026 events were delivered twice — Severity: Medium
 
@@ -127,6 +127,7 @@ Ranked by how far each would move the promotion results if missed.
 
 ## Could not verify
 
+- Which orders Finance's five "customer complaint refund" rows refer to.
 - Why the app clock was wrong, and whether other app data was affected.
 - The final outcome of order lines still marked `pending` outside November 2025.
 - Product cost or margin: none is supplied, so profit cannot be calculated.

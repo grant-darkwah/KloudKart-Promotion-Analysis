@@ -1,6 +1,6 @@
 # ADR-002: Keep one copy of each event and order line, and keep every discarded copy in a rejects table
 
-- **Status:** Accepted *(corrections section to be completed in Milestone 4)*
+- **Status:** Accepted *(corrections section completed 2026-12-18)*
 - **Date:** 2026-12-17
 - **Decision owner:** Grant Sarfo Darkwah
 
@@ -53,7 +53,7 @@ row that does not reach the curated tables.
 ## Consequences
 
 - **What this buys:** November counted once; February traffic back to normal;
-  February purchase events equal February order lines (209,204); every row traceable.
+  February purchase events equal February order lines (209,168); every row traceable.
 - **What this costs:** a window over every event id each month (a shuffle), and a
   rejects table holding about 650,000 rows.
 - **What it costs the client if I am wrong:** November's statuses are more final than
@@ -71,5 +71,15 @@ row that does not reach the curated tables.
 
 ## Corrections
 
-*To be decided in Milestone 4: how Finance's correction list is merged, including the
-two lines listed twice and the five rows naming orders that do not exist.*
+Finance's list has 1,891 rows. Decision: apply 1,884 once each; do not apply the two
+exact repeats or the five rows for orders that are not in our data. All 1,891 are kept
+in `lake.kloudkart.finance_corrections` with their outcome.
+
+- **How:** `jobs/apply_corrections.py` tags the table `before_finance_corrections`, then
+  merges the discounts in one commit. `jobs/build_history.py` applies the same rules
+  inside each month's commit, so a month re-run cannot bring the wrong discounts back.
+- **Evidence that they fit:** all 1,884 are app lines in the FS2603A sale with a discount
+  of zero; each new discount is 25% of the line, to within half a pesewa; no zero-discount
+  line in the sale is missing from the list (`experiments/check_corrections.py`).
+- **Why not create the five missing orders:** it would invent sales we have no record of.
+- **If Finance lists one line with two different discounts,** the job stops and asks.

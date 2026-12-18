@@ -83,6 +83,17 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/build_history.py -
 - It ends with `run ... succeeded`. Confirm with section 1.
 - It re-checks every raw file first, so a changed file anywhere stops it (section 2).
 
+- Finance's corrections are applied again as part of the month, from the raw list.
+
+**If Finance sends a new correction list,** apply it without rebuilding:
+
+```bash
+docker compose exec spark spark-submit /home/jovyan/work/jobs/apply_corrections.py
+```
+
+The tag `before_finance_corrections` is the order table as it was before any correction.
+Do not roll back to it unless you mean to undo the corrections.
+
 ## 5. Roll a table back to a known-good version
 
 Use this when a run *succeeded* but produced wrong numbers.

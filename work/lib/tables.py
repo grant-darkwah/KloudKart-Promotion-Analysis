@@ -6,6 +6,7 @@ leaves the table exactly as it was, and readers never see a half-written month.
 """
 
 import json
+import os
 from datetime import datetime, timezone
 
 from pyspark.sql import functions as F
@@ -61,6 +62,11 @@ TABLES = {
 PARTITIONS = {"events": "months(event_ts)", "order_lines": "months(order_ts)", "rejects": "batch_month"}
 MONTH_COLUMN = {"events": "event_ts", "order_lines": "order_ts"}
 
+# Tasks (and so files) per month. Iceberg's default sends a whole month to one
+# task while the other CPUs wait. KK_EVEN_WRITE=0 restores that, for timing only
+# (experiments/tune_month.sh; results in runtime_report.md).
+WRITE_TASKS = {"events": 4, "order_lines": 1, "rejects": 1}
+
 
 def create_tables(spark, ns):
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS lake.{ns}")
@@ -88,7 +94,12 @@ def replace_month(df, table, month, next_month, run_id):
     else:
         col = F.col(MONTH_COLUMN[name])
         condition = (col >= F.lit(month).cast("timestamp_ntz")) & (col < F.lit(next_month).cast("timestamp_ntz"))
-    df.writeTo(table).option("snapshot-property.run-id", run_id).overwrite(condition)
+    writer = df.writeTo(table)
+    if os.environ.get("KK_EVEN_WRITE", "1") == "1":
+        # No shuffle before the write: the rows are one month and already evenly spread.
+        writer = (df.coalesce(WRITE_TASKS[name]).writeTo(table)
+                  .option("distribution-mode", "none").option("fanout-enabled", "true"))
+    writer.option("snapshot-property.run-id", run_id).overwrite(condition)
 
 
 def current_snapshot(spark, table):

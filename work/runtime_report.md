@@ -55,7 +55,7 @@ set). `jobs/build_history.py --all` on the full history, run `2dbf0768e4b2`.
 | Full rebuild, 24 months | 1 | 3,792 s (63.2 min) | n/a | n/a | **No** (20 min) |
 | One month, within the full build | 24 | 151 s | 186 s | 228 s (2026-08) | 19 of 24 months under 3 min; measured inside a full run, not on its own |
 
-One month on its own, before tuning. Time is from the first to the last entry in
+One month on its own, before tuning except where stated. Time is from the first to the last entry in
 the run log, so it excludes Spark's start-up.
 
 | Month | Run | Runs | Seconds | Target met? |
@@ -63,6 +63,7 @@ the run log, so it excludes Spark's start-up.
 | 2026-02 | `b6ed6cb463fa` | 1 | 268 | **No** (180 s) |
 | 2026-04 | `979305e19f31` | 1 | 222 | **No** |
 | 2026-05 | `0300920c7f0a` | 1 | 267 | **No** |
+| 2026-03, with the even write, 32 partitions and Finance's corrections | `f0ad6890f019` | 1 | 241 | **No** |
 
 The February re-run gave identical rows in all three tables, and no other month's
 files changed (`tests/test_month_rerun.sh 2026-02`).
@@ -103,7 +104,21 @@ Causes, all in how the script is written:
 
 | Query / stage | Before | After | Change |
 |---|---|---|---|
-| *Added in Milestone 5* | | | |
+| One month, May 2026: even write and 32 shuffle partitions | 320 s (246-358) | 203 s (194-215) | -36%; still above 180 s |
+| The same, even write only | 320 s (246-358) | 225 s (220-248) | -30% |
+
+Medians of three runs each, with the range in brackets, taking turns on 18 December
+2026 in `lake.kloudkart_tune` (`experiments/tune_month.sh 2026-05 3`, raw results in
+`results/tuning_runs.csv`). In round 1 every version gave May rows identical to the
+real table.
+
+- **Even write:** the events were written by one task (27-76 s) after a 428 MB
+  shuffle (15-25 s). Now four tasks write them with no shuffle first (24-44 s). One
+  99 MB file became four of about 23 MB; the effect on queries is not measured yet.
+- **32 partitions instead of 200:** tasks per run fell from about 2,090 to 283.
+- **Noise:** the unchanged version varied by 112 s, so small gains cannot be
+  trusted from single runs.
+- **Evidence:** `results/spark_ui/before_*.png` and the event logs.
 
 ## Caveats
 

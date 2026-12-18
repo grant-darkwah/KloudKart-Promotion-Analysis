@@ -16,6 +16,7 @@ killed outright; see runbooks/recovery.md.
 """
 
 import argparse
+import os
 import sys
 import time
 import uuid
@@ -26,7 +27,7 @@ sys.path.insert(0, "/home/jovyan/work")
 from pyspark import StorageLevel  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
-from lib import checks, clean, contract, raw, rules as R, schemas as S, tables as T  # noqa: E402
+from lib import checks, clean, contract, corrections, raw, rules as R, schemas as S, tables as T  # noqa: E402
 from lib.session import get_spark  # noqa: E402
 
 JOB = "build_history"
@@ -55,7 +56,7 @@ def parse_args():
     return args
 
 
-def build_month(spark, ns, files, month, products, wholesale, run_id):
+def build_month(spark, ns, files, month, products, wholesale, fixes, run_id):
     nxt = raw.add_months(month, 1)
     pick = lambda source: raw.files_for_month(files, source, month, R.FIRST_MONTH, R.LAST_MONTH)  # noqa: E731
     ev_paths, od_paths = pick("events"), pick("orders")
@@ -69,6 +70,7 @@ def build_month(spark, ns, files, month, products, wholesale, run_id):
     new = [p for p in od_paths if Path(p).parent.name.split("=")[1] >= S.ORDERS_NEW_FROM]
     lines = clean.judge_orders(clean.unify_orders(
         raw.read_files(spark, S.ORDERS_OLD, old), raw.read_files(spark, S.ORDERS_NEW, new)).where(in_month), wholesale)
+    lines = corrections.apply_to(lines, fixes)  # F-05: in the same commit as the month
 
     events = events.persist(StorageLevel.MEMORY_AND_DISK)
     lines = lines.persist(StorageLevel.MEMORY_AND_DISK)
@@ -122,6 +124,9 @@ def main():
     args = parse_args()
     ns, run_id = args.namespace, uuid.uuid4().hex[:12]
     spark = get_spark(f"{JOB}-{args.month or 'all'}")
+    # 32 pieces per shuffle, not Spark's 200: a month is too small for 200 (runtime_report.md).
+    # Set here, not in session.py: whole-history queries still need the smaller pieces.
+    spark.conf.set("spark.sql.shuffle.partitions", os.environ.get("KK_SHUFFLE_PARTITIONS", "32"))
     T.create_tables(spark, ns)
     started = time.time()
     scope = args.month or "all"
@@ -131,9 +136,10 @@ def main():
         files = contract.check_raw_files(args.data)
         products = spark.read.schema(S.PRODUCTS).parquet(str(Path(args.data, "reference/products.parquet"))).cache()
         wholesale = {r.customer_id for r in spark.table(f"lake.{ns}.wholesale_customers").collect()}
+        fixes = corrections.usable(spark, args.data).cache()
         for month in args.months:
             t0 = time.time()
-            read, curated, rejected, details = build_month(spark, ns, files, month, products, wholesale, run_id)
+            read, curated, rejected, details = build_month(spark, ns, files, month, products, wholesale, fixes, run_id)
             details["seconds"] = round(time.time() - t0, 1)
             T.log(spark, ns, run_id, JOB, "month_done", month, read, curated, rejected, details)
             print(f"  {month:%Y-%m}: read {read:,}  curated {curated:,}  rejected {rejected:,}  "

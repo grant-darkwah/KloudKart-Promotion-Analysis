@@ -46,6 +46,12 @@ CHECKS = [
         SELECT count(*) AS lines, count(DISTINCT order_id, line_no) AS distinct_lines,
                count_if(order_ts >= '2025-11-01' AND order_ts < '2025-12-01' AND status = 'pending') AS nov_pending FROM {O}""",
      lambda r: r.lines == r.distinct_lines),
+    ("F-05 corrections: every applied correction is in the table, and the sale has no zero discounts", f"""
+        SELECT (SELECT count(*) FROM lake.{ns}.finance_corrections WHERE outcome = 'applied') AS applied,
+               (SELECT count(*) FROM lake.{ns}.finance_corrections c LEFT JOIN {O} o USING (order_id, line_no)
+                WHERE c.outcome = 'applied' AND NOT (o.discount_ghs <=> c.correct_discount_ghs)) AS not_in_table,
+               (SELECT count(*) FROM {O} WHERE promo_code = 'FS2603A' AND discount_ghs = 0) AS zero_discounts""",
+     lambda r: r.applied > 0 and r.not_in_table == r.zero_discounts == 0),
     ("F-06 repeats: event ids are unique, February purchases equal February order lines", f"""
         SELECT (SELECT count(*) - count(DISTINCT event_id) FROM {E}) AS repeated_ids,
                (SELECT count(*) FROM {E} WHERE event_type = 'purchase' AND event_ts >= '2026-02-01' AND event_ts < '2026-03-01') AS feb_purchases,
