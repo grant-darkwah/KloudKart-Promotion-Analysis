@@ -1,0 +1,22 @@
+query,layout,files,size_mb,median_s,min_s,max_s
+3 hours,one_file,1,99,3.18,2.19,5.23
+3 hours,four_files,4,84,2.72,2.66,4.17
+3 hours,four_snappy,4,114,2.59,2.55,2.74
+3 hours,four_gzip,4,84,2.56,1.78,3.15
+3 hours,200_small_files,200,109,5.69,4.8,5.83
+3 hours,four_by_time,4,72,0.84,0.71,1.44
+3 hours,daily_partitions,61,72,0.76,0.48,1.12
+7 days,one_file,1,99,1.64,1.5,1.7
+7 days,four_files,4,84,1.75,1.41,1.81
+7 days,four_snappy,4,114,1.04,1.03,1.43
+7 days,four_gzip,4,84,1.31,1.14,2.06
+7 days,200_small_files,200,109,4.1,3.77,4.23
+7 days,four_by_time,4,72,1.32,1.04,1.83
+7 days,daily_partitions,61,72,1.03,0.99,1.24
+whole month,one_file,1,99,3.41,3.34,3.47
+whole month,four_files,4,84,2.09,1.79,2.73
+whole month,four_snappy,4,114,1.79,1.77,1.96
+whole month,four_gzip,4,84,2.54,1.93,2.68
+whole month,200_small_files,200,109,5.29,4.11,5.48
+whole month,four_by_time,4,72,1.78,1.77,1.9
+whole month,daily_partitions,61,72,2.97,2.48,3.36

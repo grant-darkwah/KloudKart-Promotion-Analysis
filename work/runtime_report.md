@@ -1,7 +1,7 @@
 # Runtime report
 
-*In progress. The Pandas baseline and the two runtime targets are measured. File
-layout and the scale tests are still to come.*
+*In progress. The Pandas baseline, the two runtime targets and file layout are
+measured. The scale tests are still to come.*
 
 ## Target
 
@@ -153,7 +153,7 @@ real table.
 
 - **Even write:** the events were written by one task (27-76 s) after a 428 MB
   shuffle (15-25 s). Now four tasks write them with no shuffle first (24-44 s). One
-  99 MB file became four of about 23 MB; the effect on queries is not measured yet.
+  99 MB file became four of about 21 MB.
 - **32 partitions instead of 200:** tasks per run fell from about 2,090 to 283.
 - **Cached month left uncompressed:** that step took 37 s compressed and 6 s not.
 - **Raw file check:** 20 s to 8.5 s, by opening each file once, in four processes.
@@ -166,7 +166,43 @@ real table.
   add up exactly.
 - **Noise:** the unchanged version varied by 112 s, so small gains cannot be
   trusted from single runs.
+- **Effect on queries of four files instead of one:** see File layout below.
 - **Evidence:** `results/spark_ui/before_*.png` and the event logs.
+
+## File layout
+
+May 2026 events, 5,216,165 rows, written seven ways; every copy was checked to hold the
+same rows. Seconds are the median of 3 timed rounds (range in brackets) after one warm-up.
+Code: `experiments/layout_test.py`; raw results: `results/layout_month.csv`,
+`layout_scan.csv`, `layout_full.csv`.
+
+| Layout | Files | Size (MB) | 3-hour window (s) | 7 days (s) | Whole month (s) | Rows read for 3 hours |
+|---|---|---|---|---|---|---|
+| One file, zstd | 1 | 99 | 3.18 (2.19-5.23) | 1.64 (1.50-1.70) | 3.41 (3.34-3.47) | 5,216,165 |
+| **Four files, zstd (what the job writes now)** | 4 | 84 | 2.72 (2.66-4.17) | 1.75 (1.41-1.81) | 2.09 (1.79-2.73) | 5,216,165 |
+| Four files, snappy | 4 | 114 | 2.59 (2.55-2.74) | 1.04 (1.03-1.43) | 1.79 (1.77-1.96) | 5,216,165 |
+| Four files, gzip | 4 | 84 | 2.56 (1.78-3.15) | 1.31 (1.14-2.06) | 2.54 (1.93-2.68) | 5,216,165 |
+| 200 small files | 200 | 109 | 5.69 (4.80-5.83) | 4.10 (3.77-4.23) | 5.29 (4.11-5.48) | 5,216,165 |
+| Four files, sorted by time | 4 | 72 | 0.84 (0.71-1.44) | 1.32 (1.04-1.83) | 1.78 (1.77-1.90) | 1,307,709 |
+| Daily partitions, sorted by time | 61 | 72 | 0.76 (0.48-1.12) | 1.03 (0.99-1.24) | 2.97 (2.48-3.36) | 138,487 |
+
+- **Order matters most.** Unsorted files each cover the whole month, so a 3-hour question
+  opens all of them. Sorted, it opens one of four and is about 3 times faster. Sorted files
+  are also 14% smaller.
+- **Many small files are the worst choice:** about twice as slow or more on every query.
+- **Four files instead of one:** faster for the whole month, no clear difference otherwise.
+  On the 24-month tables there is also no clear difference: 3 hours 2.20 against 2.24 s,
+  90 days 5.24 (4.93-5.92) against 5.94 s (5.12-6.80). Most real months are still one file.
+- **Compression:** snappy is 36% larger than zstd and at best slightly faster. Gzip is the same
+  size as zstd, with no clear difference in speed.
+- **Daily partitions** read the fewest rows for short windows, but were slower than four
+  sorted files for the whole month.
+- **Cost of sorting:** one write each, 86 s sorted against 65-70 s unsorted (the
+  snappy and gzip copies). Roughly 20 s more in a month that takes 133-165 s would leave
+  little room under 180 s.
+- **Limits:** three rounds on a noisy laptop, so differences under about a second are not
+  reliable. Spark's "input size" stays near zero for these reads, so rows read come from
+  the query plans.
 
 ## Caveats
 
