@@ -16,7 +16,7 @@ Update **Status** whenever a step finishes.
 | 6 | Is distributed processing needed? | Done: no cluster, ADR-005 |
 | 7 | Mid-project changes and maintenance | Done: correction reason, events by month and product group (ADR-006), maintenance job run on the real tables. Signed off 2026-12-18 |
 | 8 | Drills | Rehearsed on test copies, runbook version 2. Real drills still to come |
-| 9 | Finish documents and improvement | Client memo drafted, awaiting review |
+| 9 | Finish documents and improvement | Client memo drafted; improvement built (missing-data check). Left: uneven-work ADR, "after" screenshots, final check |
 
 ## The goal
 
@@ -150,7 +150,7 @@ Use the exact headings in `resources/templates.md`.
       duplicates and corrections; uneven work across tasks
 - [ ] `runtime_report.md`
 - [ ] `client_memo.md`: one page, no tool names
-- [ ] `improvement.md`, plus the improvement itself
+- [x] `improvement.md`, plus the improvement itself
 - [ ] `runbooks/recovery.md`
 - [ ] `postmortems/`: one per drill
 

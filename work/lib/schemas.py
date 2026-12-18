@@ -9,6 +9,8 @@ Reading one platform with the other's schema would fail, or quietly fill a
 renamed column with NULL. So each is read with its own schema.
 """
 
+from datetime import date
+
 from pyspark.sql.types import (
     DateType, DecimalType, DoubleType, IntegerType, LongType, StringType,
     StructField, StructType, TimestampNTZType, TimestampType,
@@ -50,6 +52,7 @@ ORDERS_OLD = _orders(LongType())
 ORDERS_NEW = _orders(StringType())
 
 # First order export written by the new platform.
+CLICKSTREAM_NEW_FROM = date(2025, 7, 14)  # first full day; the shop was closed on 13 July
 ORDERS_NEW_FROM = "2025-08-02"
 
 PROMOTIONS = _struct(

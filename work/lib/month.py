@@ -70,7 +70,7 @@ def write(spark, ns, events, lines, month, run_id):
     return snapshots
 
 
-def build_month(spark, ns, files, month, products, wholesale, fixes, run_id):
+def build_month(spark, ns, files, month, products, wholesale, fixes, run_id, accept_less=False):
     ev_paths, od_paths = (raw.files_for_month(files, s, month, R.FIRST_MONTH, R.LAST_MONTH) for s in ("events", "orders"))
     events, lines = read_and_clean(spark, ev_paths, od_paths, month, wholesale, fixes)
     events = events.persist(StorageLevel.MEMORY_AND_DISK)
@@ -79,6 +79,8 @@ def build_month(spark, ns, files, month, products, wholesale, fixes, run_id):
         checks.check_events(events, products, month)
         checks.check_orders(lines, products, month)
         counts = count_by_reason(events, lines)
+        if not accept_less:
+            checks.check_not_fewer(spark, ns, counts, month, raw.add_months(month, 1))
         snapshots = write(spark, ns, events, lines, month, run_id)
     finally:
         events.unpersist()

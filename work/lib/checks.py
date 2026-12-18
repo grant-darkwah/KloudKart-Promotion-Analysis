@@ -49,3 +49,17 @@ def check_orders(lines, products, month):
         "unknown_status": ~F.coalesce(F.col("status").isin(*R.ORDER_STATUSES), F.lit(False)),
         "unknown_channel": ~F.coalesce(F.col("channel").isin(*R.ORDER_CHANNELS), F.lit(False)),
     }, "orders", month)
+
+
+def check_not_fewer(spark, ns, counts, month, next_month):
+    """Stop if a rebuilt month would hold fewer rows than the month it replaces."""
+    lines = []
+    for table, source, ts in (("events", "events", "event_ts"), ("order_lines", "orders", "order_ts")):
+        stored = spark.table(f"lake.{ns}.{table}").where(
+            f"{ts} >= timestamp_ntz'{month} 00:00:00' AND {ts} < timestamp_ntz'{next_month} 00:00:00'").count()
+        new = counts[source].get("curated", 0)
+        if new < stored:
+            lines.append(f"  {table}: {new:,} rows now, {stored:,} stored, {stored - new:,} fewer")
+    if lines:
+        raise ContractError(f"STOPPED: {month:%Y-%m} would lose rows. Nothing was written for this month.\n" + "\n".join(lines)
+                            + "\nA raw file is probably missing. If fewer rows is right, see 'Missing data' in runbooks/recovery.md.")

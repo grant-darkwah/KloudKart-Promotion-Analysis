@@ -8,9 +8,11 @@
 Options: --data <folder of raw exports> (default /home/jovyan/data/history)
          --namespace <name> (default: kloudkart for the full history,
                              kloudkart_<folder> for any other copy)
+         --accept-less-data "<why>"  build even if raw data is missing or a month
+                             would lose rows. The reason is logged
 
 Steps for each month: check files -> read -> clean -> value checks ->
-reconcile -> replace the month in each table (one commit each) -> log.
+check no rows would be lost -> replace the month in each table (one commit each) -> log.
 A run that stops for any reason writes a 'failed' row, unless the process is
 killed outright; see runbooks/recovery.md. The work itself is in lib/month.py.
 """
@@ -35,7 +37,10 @@ def parse_args():
     scope.add_argument("--month", help="one month, as YYYY-MM")
     ap.add_argument("--data", default="/home/jovyan/data/history")
     ap.add_argument("--namespace")
+    ap.add_argument("--accept-less-data", metavar="WHY")
     args = ap.parse_args()
+    if args.accept_less_data is not None and not args.accept_less_data.strip():
+        ap.error("--accept-less-data needs a reason")
     folder = Path(args.data).name
     args.namespace = args.namespace or ("kloudkart" if folder == "history" else f"kloudkart_{folder.replace('.', '_')}")
     if args.month:
@@ -58,15 +63,19 @@ def main():
     M.configure(spark)
     T.create_tables(spark, ns)
     started = time.time()
-    with job.logged_run(spark, ns, JOB, f"scope={scope} data={args.data}") as run:
+    with job.logged_run(spark, ns, JOB, f"scope={scope} data={args.data}"
+                        + (f" accepted less data: {args.accept_less_data}" if args.accept_less_data else "")) as run:
         print(f"run {run.id}: {scope} from {args.data} into lake.{ns}", flush=True)
         files = contract.check_raw_files(args.data)
+        if not args.accept_less_data:
+            contract.check_deliveries(files, args.months)
         products = raw.read_products(spark, args.data).cache()
         wholesale = {r.customer_id for r in spark.table(f"lake.{ns}.wholesale_customers").collect()}
         fixes = corrections.usable(spark, args.data).cache()
         for month in args.months:
             t0 = time.time()
-            read, curated, rejected, details = M.build_month(spark, ns, files, month, products, wholesale, fixes, run.id)
+            read, curated, rejected, details = M.build_month(spark, ns, files, month, products, wholesale, fixes, run.id,
+                                                              accept_less=bool(args.accept_less_data))
             details["seconds"] = round(time.time() - t0, 1)
             T.log(spark, ns, run.id, JOB, "month_done", month, read, curated, rejected, details)
             print(f"  {month:%Y-%m}: read {read:,}  curated {curated:,}  rejected {rejected:,}  "

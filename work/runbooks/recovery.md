@@ -50,6 +50,7 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/run_status.py
    the cause is understood:** the message names each file and column. Tell the
    data owner; if the change is genuine and understood, update `lib/schemas.py` or
    `lib/rules.py`, then re-run.
+   **If it says raw data is missing, or a month would lose rows,** go to section 7.
 3. **Any other error** (out of memory, disk full, a bug): fix the cause, then
    re-run the months *not* in `months_finished` (section 4). Finished months are
    already correct and need nothing.
@@ -139,3 +140,24 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/maintain_tables.py
   Never go below 24 hours: a younger file may belong to a write still running.
 - To check every row, run `tests/check_maintenance.py --namespace kloudkart save` before
   and the same with `check` after (about 8 minutes).
+
+## 7. Missing data
+
+The job stops before changing a month if a delivery has not arrived, or if the rebuilt
+month would hold fewer rows than the stored one. The stored month is still complete and
+safe to use.
+
+1. The message names the missing folder or export, or the table and how many rows it would
+   lose. In the second case look for a day with fewer files or much smaller files than its
+   neighbours.
+2. **Ask the data owner to send it again,** then re-run the month (section 4).
+3. **Only if it will never come,** or fewer rows is right (a new reject rule, for example),
+   and the person who owns the figures agrees:
+   ```bash
+   docker compose exec spark spark-submit /home/jovyan/work/jobs/build_history.py --month 2026-03 --accept-less-data "who agreed, and why"
+   ```
+   The reason is kept in the run log and shown by `run_status.py`. The month before can
+   still be restored with section 5.
+
+**What it cannot catch:** a month built for the first time with part of a day missing. There
+is nothing stored to compare it with, and a day's number of files varies.
