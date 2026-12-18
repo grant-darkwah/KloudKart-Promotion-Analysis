@@ -34,3 +34,6 @@ WHOLESALE_CUSTOMERS = [
 # Event prices are the price paid: list price less up to 40% promotion
 # discount, or zero for a free gift. Anything else suggests a unit change.
 EVENT_PRICE_RATIO = (0.5, 1.0)
+
+# The shop was closed for the platform switch: never an ordinary day.
+CLOSED_DAYS = ["2025-07-12", "2025-07-13"]
