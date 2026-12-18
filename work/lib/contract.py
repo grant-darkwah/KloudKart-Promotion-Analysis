@@ -14,6 +14,7 @@ from datetime import date, datetime
 from multiprocessing import get_context
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from lib import schemas as S
@@ -90,16 +91,25 @@ def _time_range(metadata):
 
 def _inspect(item):
     path, source, platform, _ = item
+    try:
+        return item, *_read_footer(path, source, platform)
+    except (pa.ArrowInvalid, OSError) as e:
+        return item, f"    cannot be read as Parquet, so it is damaged or incomplete: {str(e).splitlines()[0][:150]}", 0, (None, None)
+
+
+def _read_footer(path, source, platform):
     with pq.ParquetFile(path) as f:  # one open per file: schema, row count and time range
         problem = _schema_problem(f.schema_arrow, EXPECTED[(source, platform)])
         rows = f.metadata.num_rows if problem is None else 0
         span = _time_range(f.metadata) if problem is None and source == "orders" else (None, None)
-    return item, problem, rows, span
+    return problem, rows, span
 
 
 def check_raw_files(root):
     """Return every raw data file, or raise ContractError listing every problem."""
     root = Path(root)
+    if not root.is_dir():
+        raise ContractError(f"STOPPED: the raw data folder {root} does not exist.\nNothing was read or written. Check --data.")
     problems, found = [], []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root).as_posix()
@@ -125,8 +135,11 @@ def check_raw_files(root):
 
     for rel, header in (("reference/promotions.csv", S.PROMOTIONS_HEADER),
                         ("corrections/finance_corrections.csv", S.CORRECTIONS_HEADER)):
+        if not (root / rel).is_file():
+            problems.append(f"  {rel}: missing")
+            continue
         with open(root / rel, newline="") as f:
-            got = next(csv.reader(f))
+            got = next(csv.reader(f), [])
         if got != header:
             problems.append(f"  {rel}: header is {got}, expected {header}")
     try:
@@ -135,12 +148,15 @@ def check_raw_files(root):
             problems.append(f"  reference/products.parquet: columns are {products}")
     except FileNotFoundError:
         problems.append("  reference/products.parquet: missing")
+    except (pa.ArrowInvalid, OSError) as e:
+        problems.append(f"  reference/products.parquet: cannot be read as Parquet: {str(e).splitlines()[0][:150]}")
 
+    for source in ("events", "orders"):
+        if not any(kind == source for _, kind, _, _ in found):
+            problems.append(f"  no {source} files at all")
     if problems:
         raise ContractError(
-            f"STOPPED: {len(problems)} raw file(s) under {root} do not match the expected layout.\n"
-            "Nothing was read or written. Fix or remove these files, or update lib/schemas.py\n"
+            f"STOPPED: {len(problems)} problem(s) with the raw files under {root}.\n"
+            "Nothing was read or written. Get correct files from the data owner, or update lib/schemas.py\n"
             "after checking what changed:\n" + "\n".join(problems))
-    if not files:
-        raise ContractError(f"STOPPED: no raw files found under {root}")
     return files

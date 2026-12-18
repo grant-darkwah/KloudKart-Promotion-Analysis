@@ -138,7 +138,8 @@ def replace_month(df, table, month, next_month, run_id):
 
 
 def current_snapshot(spark, table):
-    row = spark.sql(f"SELECT snapshot_id FROM {table}.snapshots ORDER BY committed_at DESC LIMIT 1").first()
+    # The version in use, which after a rollback is not the newest one.
+    row = spark.sql(f"SELECT snapshot_id FROM {table}.refs WHERE name = 'main'").first()
     return row.snapshot_id if row else None
 
 

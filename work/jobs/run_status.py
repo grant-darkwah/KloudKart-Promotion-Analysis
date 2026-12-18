@@ -36,15 +36,17 @@ spark.sql(f"""
     FROM lake.{ns}.run_log GROUP BY run_id ORDER BY started DESC LIMIT {args.runs}
 """).show(truncate=60, vertical=True)
 
-failed = spark.sql(f"""SELECT run_id, message FROM lake.{ns}.run_log WHERE step = 'failed'
+failed = spark.sql(f"""SELECT run_id, message FROM lake.{ns}.run_log WHERE step = 'failed' AND run_id IN
+                       (SELECT run_id FROM lake.{ns}.run_log GROUP BY run_id ORDER BY min(at) DESC LIMIT {args.runs})
                        ORDER BY at DESC LIMIT 1""").first()
 if failed:
-    print(f"Most recent failure ({failed.run_id}):\n{failed.message}\n")
+    print(f"Most recent failure among these runs ({failed.run_id}):\n{failed.message}\n")
 
-print("Last commit to each table (run-id links it to the run above):")
+print("Version of each table in use now (run-id links it to the run above; maintenance leaves it NULL):")
 for t in ("events", "order_lines", "rejects"):
     spark.sql(f"""SELECT '{t}' AS table, snapshot_id, committed_at, operation,
                          summary['run-id'] AS run_id, summary['added-records'] AS added_rows,
                          summary['deleted-records'] AS deleted_rows
-                  FROM lake.{ns}.{t}.snapshots ORDER BY committed_at DESC LIMIT 1""").show(truncate=False)
+                  FROM lake.{ns}.{t}.snapshots
+                  WHERE snapshot_id = (SELECT snapshot_id FROM lake.{ns}.{t}.refs WHERE name = 'main')""").show(truncate=False)
 spark.stop()

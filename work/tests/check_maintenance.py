@@ -44,7 +44,7 @@ else:
     for t, month in MONTH.items():
         b = before[t]
         old, new = content(f"{name(t)} VERSION AS OF {b['snapshot']}", month), content(name(t), month)
-        ok(f"{t}: {sum(n for n, _ in new.values()):,} rows in {len(new)} months, identical to before", old == new and len(new) > 0)
+        ok(f"{t}: {sum(n for n, _ in new.values()):,} rows in {len(new)} months, identical to before", old == new and (len(new) > 0 or t == "rejects"))  # a copy may hold no rejects
         ok(f"{t}: tags kept: {[x for x, _ in b['tags']]}", sorted(map(list, M.tags(spark, name(t)))) == b["tags"])
         for tag, _ in b["tags"]:
             ok(f"{t}: version '{tag}' still readable, {spark.sql(f'''SELECT * FROM {name(t)} VERSION AS OF '{tag}' ''').count():,} rows", True)

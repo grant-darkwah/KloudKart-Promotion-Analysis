@@ -1,7 +1,7 @@
 # Recovery runbook: Kloud Kart curated history
 
-*Version 1, written before any drill. Steps marked **(to rehearse)** have not yet
-been tried for real; Milestone 8 rehearses them and fixes this page.*
+*Version 2. Every step was rehearsed on test copies on 18 December 2026
+(`postmortems/rehearsal-2026-12-18.md`). The real drills have not happened yet.*
 
 Who this is for: anyone on call, including someone who did not write the code.
 Everything runs from the `resources/` folder on the lab machine.
@@ -10,11 +10,15 @@ Everything runs from the `resources/` folder on the lab machine.
 
 1. **One writer at a time.** The catalog lives on a plain disk and cannot referee
    two jobs writing at once. Before starting any job, check nothing else runs:
-   `docker compose exec spark pgrep -af build_history` must print nothing.
+   `docker compose exec spark pgrep -af jobs/` must print nothing.
 2. **Never edit or delete anything under `/home/jovyan/data`.** The raw exports are
    evidence. Every fix happens in the tables.
 3. **Re-running is safe.** A month is *replaced*, never added to, so running it
    twice gives the same result as running it once.
+
+**To run a query from this page:** `docker compose exec spark spark-sql -e "<the query>"`.
+It starts with a lot of log lines; the answer is at the end. Always write table names in
+full, starting with `lake.`
 
 ## Words used here
 
@@ -42,7 +46,7 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/run_status.py
 1. Read the failure message printed by `run_status.py`.
 2. **If it starts with `STOPPED`**, the raw data changed in a way the pipeline does
    not handle (a column renamed or retyped, an unexpected file, values in the wrong
-   unit). Nothing was written for the month it stopped on. **Do not re-run until
+   unit), or a file is missing or damaged. Nothing was written for the month it stopped on. **Do not re-run until
    the cause is understood:** the message names each file and column. Tell the
    data owner; if the change is genuine and understood, update `lib/schemas.py` or
    `lib/rules.py`, then re-run.
@@ -60,18 +64,15 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/run_status.py
    ```
    Repeat for `order_lines` and `rejects`. A killed write leaves **no** snapshot,
    so the month being written still shows its previous, complete version.
-3. **Known gap:** the three tables are committed one after another. If the kill
-   came *between* commits, one table may hold the new version of a month and
-   another the old one. Re-running the month (section 4) puts all three in step.
-4. Re-run every month in the run's scope that is not in `months_finished`.
-5. Clean up the orphan files the killed job left **(to rehearse)**:
-   ```sql
-   CALL lake.system.remove_orphan_files(table => 'kloudkart.events', dry_run => true)
-   ```
-   Check the list, then run again without `dry_run`. By default Iceberg only
-   removes files older than 3 days, to protect jobs still writing; on the lab
-   machine, with rule 1 checked, an `older_than` timestamp just before the killed
-   run's start can be given.
+3. **Compare the run IDs in the last part of `run_status.py`.** The three tables are
+   committed one after another, so a kill *between* commits leaves the killed run's ID on
+   `events` and an older one on `order_lines`. If so, tell Adwoa not to use that month
+   yet. Step 4 puts all three back in step.
+4. Re-run every month in the run's scope that is not in `months_finished` (section 4).
+   Afterwards `run_status.py` must show the new run's ID on all three tables.
+5. **Leave the killed run's leftover files for now.** Readers never see them and they are
+   small (6.6 MB in the rehearsal). Maintenance deletes them once they are 72 hours old
+   (section 6). Iceberg refuses to delete any younger than 24 hours.
 
 ## 4. Re-run one month safely
 
@@ -104,10 +105,12 @@ Use this when a run *succeeded* but produced wrong numbers.
    FROM lake.kloudkart.events.snapshots ORDER BY committed_at
    ```
 2. Roll back **all three tables** to the snapshots from that same run, so they
-   stay in step **(to rehearse)**:
+   stay in step:
    ```sql
-   CALL lake.system.rollback_to_snapshot('kloudkart.events', <snapshot_id>)
+   CALL lake.system.rollback_to_snapshot('lake.kloudkart.events', <snapshot_id>)
    ```
+   `run_status.py` then shows that run's ID on all three. To undo a rollback, use
+   `CALL lake.system.set_current_snapshot('lake.kloudkart.events', <snapshot_id>)`.
 3. Check the numbers, then record what you did in `postmortems/`.
 
 Rolling back does not delete anything: the bad version stays in the table's
