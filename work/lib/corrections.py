@@ -41,3 +41,56 @@ def apply_to(lines, fixes):
             .withColumn("discount_ghs", F.when(F.col("reject_reason").isNull() & F.col("correct_discount_ghs").isNotNull(),
                                                F.col("correct_discount_ghs")).otherwise(F.col("discount_ghs")))
             .select(*columns))
+
+
+# --- Merging into the existing table (jobs/apply_corrections.py) -------------
+
+def judge(spark, orders, tag):
+    """View `judged`: what happens to every listed row, against the table as it was at `tag`."""
+    spark.sql(f"""
+        SELECT l.order_id, l.line_no, l.correct_discount_ghs, l.reason, l.raised_on,
+               CASE WHEN o.order_id IS NULL THEN 'not_applied_unknown_order'
+                    WHEN l.copy > 1 THEN 'not_applied_repeat' ELSE 'applied' END AS outcome,
+               o.discount_ghs AS discount_before_ghs, o.quantity * o.unit_price_ghs AS gross
+        FROM listed l LEFT JOIN {orders} VERSION AS OF '{tag}' o
+          ON o.order_id = l.order_id AND o.line_no = l.line_no""").cache().createOrReplaceTempView("judged")
+    too_big = spark.sql("SELECT count(*) n FROM judged WHERE correct_discount_ghs > gross").first().n
+    if too_big:
+        raise ContractError(f"STOPPED: {too_big} corrected discount(s) are larger than the line itself. Ask Finance.")
+
+
+def record(spark, listed):
+    """Keep every listed row and its outcome, for Finance and the auditors."""
+    spark.sql(f"""CREATE TABLE IF NOT EXISTS {listed} (
+        order_id STRING, line_no INT, correct_discount_ghs DECIMAL(12,2), reason STRING, raised_on DATE,
+        outcome STRING COMMENT 'applied, not_applied_repeat or not_applied_unknown_order',
+        discount_before_ghs DECIMAL(12,2) COMMENT 'Discount on the line before corrections') USING iceberg""")
+    spark.sql(f"""INSERT OVERWRITE {listed} SELECT order_id, line_no, correct_discount_ghs, reason, raised_on,
+                  outcome, discount_before_ghs FROM judged""")
+
+
+def merge(spark, orders, tag):
+    """Correct the discounts in one commit, then check the result. Returns rows before and after."""
+    rows_before = spark.table(orders).count()
+    spark.sql(f"""MERGE INTO {orders} t
+                  USING (SELECT order_id, line_no, correct_discount_ghs FROM judged WHERE outcome = 'applied') c
+                  ON t.order_id = c.order_id AND t.line_no = c.line_no
+                  WHEN MATCHED AND t.discount_ghs <> c.correct_discount_ghs
+                  THEN UPDATE SET discount_ghs = c.correct_discount_ghs""")
+
+    wrong = spark.sql(f"""SELECT count(*) n FROM judged j LEFT JOIN {orders} o USING (order_id, line_no)
+                          WHERE j.outcome = 'applied' AND NOT (o.discount_ghs <=> j.correct_discount_ghs)""").first().n
+    rows_after = spark.table(orders).count()
+    if wrong or rows_after != rows_before:
+        raise RuntimeError(f"After the merge {wrong} line(s) are still wrong; rows {rows_before} -> {rows_after}. "
+                           f"Roll back with the tag '{tag}' (runbooks/recovery.md).")
+    return rows_before, rows_after
+
+
+def show_before_and_after(spark, orders, tag):
+    spark.sql(f"""
+        SELECT 'before' AS version, count(*) lines, sum(quantity * unit_price_ghs) gross, sum(discount_ghs) discount,
+               sum(quantity * unit_price_ghs - discount_ghs) net FROM {orders} VERSION AS OF '{tag}' WHERE promo_code = 'FS2603A'
+        UNION ALL
+        SELECT 'after', count(*), sum(quantity * unit_price_ghs), sum(discount_ghs),
+               sum(quantity * unit_price_ghs - discount_ghs) FROM {orders} WHERE promo_code = 'FS2603A'""").show(truncate=False)

@@ -8,75 +8,44 @@ Safe to run again: the tag never moves and already-correct lines are not touched
 
 Before:  SELECT ... FROM lake.kloudkart.order_lines VERSION AS OF 'before_finance_corrections'
 After:   SELECT ... FROM lake.kloudkart.order_lines
+
+The steps themselves are in lib/corrections.py.
 """
 
 import argparse
 import sys
-import uuid
 
 sys.path.insert(0, "/home/jovyan/work")
-from lib import corrections, tables as T  # noqa: E402
-from lib.contract import ContractError  # noqa: E402
+from lib import corrections, job, tables as T  # noqa: E402
 from lib.session import get_spark  # noqa: E402
 
 JOB, TAG = "apply_corrections", "before_finance_corrections"
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--data", default="/home/jovyan/data/history")
-ap.add_argument("--namespace", default="kloudkart")
-args = ap.parse_args()
-ns, run_id = args.namespace, uuid.uuid4().hex[:12]
-orders, listed = f"lake.{ns}.order_lines", f"lake.{ns}.finance_corrections"
-spark = get_spark(JOB)
-spark.conf.set("spark.sql.shuffle.partitions", "8")
-T.log(spark, ns, run_id, JOB, "started", message=f"data={args.data}")
-try:
-    corrections.read_listed(spark, args.data).createOrReplaceTempView("listed")
-    spark.sql(f"ALTER TABLE {orders} CREATE TAG IF NOT EXISTS {TAG}")
 
-    spark.sql(f"""
-        SELECT l.order_id, l.line_no, l.correct_discount_ghs, l.reason, l.raised_on,
-               CASE WHEN o.order_id IS NULL THEN 'not_applied_unknown_order'
-                    WHEN l.copy > 1 THEN 'not_applied_repeat' ELSE 'applied' END AS outcome,
-               o.discount_ghs AS discount_before_ghs, o.quantity * o.unit_price_ghs AS gross
-        FROM listed l LEFT JOIN {orders} VERSION AS OF '{TAG}' o
-          ON o.order_id = l.order_id AND o.line_no = l.line_no""").cache().createOrReplaceTempView("judged")
-    too_big = spark.sql("SELECT count(*) n FROM judged WHERE correct_discount_ghs > gross").first().n
-    if too_big:
-        raise ContractError(f"STOPPED: {too_big} corrected discount(s) are larger than the line itself. Ask Finance.")
-    spark.sql(f"""CREATE TABLE IF NOT EXISTS {listed} (
-        order_id STRING, line_no INT, correct_discount_ghs DECIMAL(12,2), reason STRING, raised_on DATE,
-        outcome STRING COMMENT 'applied, not_applied_repeat or not_applied_unknown_order',
-        discount_before_ghs DECIMAL(12,2) COMMENT 'Discount on the line before corrections') USING iceberg""")
-    spark.sql(f"""INSERT OVERWRITE {listed} SELECT order_id, line_no, correct_discount_ghs, reason, raised_on,
-                  outcome, discount_before_ghs FROM judged""")
+def parse_args():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default="/home/jovyan/data/history")
+    ap.add_argument("--namespace", default="kloudkart")
+    return ap.parse_args()
 
-    rows_before = spark.table(orders).count()
-    spark.sql(f"""MERGE INTO {orders} t
-                  USING (SELECT order_id, line_no, correct_discount_ghs FROM judged WHERE outcome = 'applied') c
-                  ON t.order_id = c.order_id AND t.line_no = c.line_no
-                  WHEN MATCHED AND t.discount_ghs <> c.correct_discount_ghs
-                  THEN UPDATE SET discount_ghs = c.correct_discount_ghs""")
 
-    wrong = spark.sql(f"""SELECT count(*) n FROM judged j LEFT JOIN {orders} o USING (order_id, line_no)
-                          WHERE j.outcome = 'applied' AND NOT (o.discount_ghs <=> j.correct_discount_ghs)""").first().n
-    rows_after = spark.table(orders).count()
-    if wrong or rows_after != rows_before:
-        raise RuntimeError(f"After the merge {wrong} line(s) are still wrong; rows {rows_before} -> {rows_after}. "
-                           f"Roll back with the tag '{TAG}' (runbooks/recovery.md).")
-    outcomes = {r.outcome: r.n for r in spark.sql("SELECT outcome, count(*) n FROM judged GROUP BY 1").collect()}
-    T.log(spark, ns, run_id, JOB, "succeeded",
-          details={"outcomes": outcomes, "snapshot": T.current_snapshot(spark, orders)})
-    print(f"run {run_id}: {outcomes}; order lines {rows_before:,} before and {rows_after:,} after")
-    spark.sql(f"""
-        SELECT 'before' AS version, count(*) lines, sum(quantity * unit_price_ghs) gross, sum(discount_ghs) discount,
-               sum(quantity * unit_price_ghs - discount_ghs) net FROM {orders} VERSION AS OF '{TAG}' WHERE promo_code = 'FS2603A'
-        UNION ALL
-        SELECT 'after', count(*), sum(quantity * unit_price_ghs), sum(discount_ghs),
-               sum(quantity * unit_price_ghs - discount_ghs) FROM {orders} WHERE promo_code = 'FS2603A'""").show(truncate=False)
-except Exception as e:
-    T.log(spark, ns, run_id, JOB, "failed", message=f"{type(e).__name__}: {e}"[:4000])
-    print(f"run {run_id} FAILED: {e}", file=sys.stderr)
-    sys.exit(1)
-finally:
-    spark.stop()
+def main():
+    args = parse_args()
+    ns = args.namespace
+    orders, listed = f"lake.{ns}.order_lines", f"lake.{ns}.finance_corrections"
+    spark = get_spark(JOB)
+    spark.conf.set("spark.sql.shuffle.partitions", "8")
+    with job.logged_run(spark, ns, JOB, f"data={args.data}") as run:
+        corrections.read_listed(spark, args.data).createOrReplaceTempView("listed")
+        spark.sql(f"ALTER TABLE {orders} CREATE TAG IF NOT EXISTS {TAG}")
+        corrections.judge(spark, orders, TAG)
+        corrections.record(spark, listed)
+        before, after = corrections.merge(spark, orders, TAG)
+        outcomes = {r.outcome: r.n for r in spark.sql("SELECT outcome, count(*) n FROM judged GROUP BY 1").collect()}
+        run.details = {"outcomes": outcomes, "snapshot": T.current_snapshot(spark, orders)}
+        print(f"run {run.id}: {outcomes}; order lines {before:,} before and {after:,} after")
+        corrections.show_before_and_after(spark, orders, TAG)
+
+
+if __name__ == "__main__":
+    main()

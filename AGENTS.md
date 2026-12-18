@@ -11,8 +11,8 @@ Update **Status** whenever a step finishes.
 | 1 | Baseline failure | Done |
 | 2 | Data investigation | Done |
 | 3 | Curated tables (+ first runbook) | Done, signed off 2026-12-18 |
-| 4 | Corrections and promotion table | Corrections applied and promotion table built 2026-12-18; awaiting user's evaluation |
-| 5 | Measure and tune | Started early: one-month timing in `kloudkart_tune`; paused until Milestone 4 is done |
+| 4 | Corrections and promotion table | Done, signed off 2026-12-18 |
+| 5 | Measure and tune | In progress: one month under 3 min; full rebuild 51 min, target missed and explained in `runtime_report.md`; file layout still to measure |
 | 6 | Is distributed processing needed? | Not started |
 | 7 | Mid-project changes and maintenance | Not started |
 | 8 | Drills | Not started |

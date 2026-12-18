@@ -8,9 +8,10 @@ It also returns each file's row count, used to reconcile raw rows with the table
 
 import csv
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from multiprocessing import get_context
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -29,6 +30,8 @@ class RawFile:
     platform: str    # old | new
     folder_date: date
     rows: int
+    first_ts: datetime | None = None  # orders only: earliest and latest order_ts in the file,
+    last_ts: datetime | None = None   # from its footer. None = not recorded, so never skip it
 
 
 PATTERNS = [
@@ -56,8 +59,8 @@ def _classify(relative):
     return None
 
 
-def _schema_problem(path, expected):
-    found = [(f.name, str(f.type)) for f in pq.read_schema(path)]
+def _schema_problem(schema, expected):
+    found = [(f.name, str(f.type)) for f in schema]
     wanted = [(f.name, S.arrow_type(f.dataType)) for f in expected.fields]
     if found == wanted:
         return None
@@ -69,6 +72,29 @@ def _schema_problem(path, expected):
     if not lines:
         lines.append("    same columns, different order")
     return "\n".join(lines)
+
+
+def _time_range(metadata):
+    """Earliest and latest order_ts in a file, or (None, None) if any part does not say."""
+    lows, highs = [], []
+    for g in range(metadata.num_row_groups):
+        group = metadata.row_group(g)
+        column = next(group.column(i) for i in range(group.num_columns) if group.column(i).path_in_schema == "order_ts")
+        stats = column.statistics
+        if stats is None or not stats.has_min_max or stats.null_count:
+            return None, None
+        lows.append(stats.min.replace(tzinfo=None))
+        highs.append(stats.max.replace(tzinfo=None))
+    return (min(lows), max(highs)) if lows else (None, None)
+
+
+def _inspect(item):
+    path, source, platform, _ = item
+    with pq.ParquetFile(path) as f:  # one open per file: schema, row count and time range
+        problem = _schema_problem(f.schema_arrow, EXPECTED[(source, platform)])
+        rows = f.metadata.num_rows if problem is None else 0
+        span = _time_range(f.metadata) if problem is None and source == "orders" else (None, None)
+    return item, problem, rows, span
 
 
 def check_raw_files(root):
@@ -87,20 +113,15 @@ def check_raw_files(root):
         else:
             found.append((str(p), *kind))
 
-    def inspect(item):
-        path, source, platform, folder_date = item
-        problem = _schema_problem(path, EXPECTED[(source, platform)])
-        rows = pq.ParquetFile(path).metadata.num_rows if problem is None else 0
-        return item, problem, rows
-
     files = []
-    with ThreadPoolExecutor(16) as pool:
-        for (path, source, platform, folder_date), problem, rows in pool.map(inspect, found):
+    # Processes, not threads: reading footers is Python work, which threads cannot share out.
+    with ProcessPoolExecutor(4, mp_context=get_context("spawn")) as pool:
+        for (path, source, platform, folder_date), problem, rows, span in pool.map(_inspect, found, chunksize=200):
             rel = Path(path).relative_to(root).as_posix()
             if problem:
                 problems.append(f"  {rel} ({platform} platform {source}):\n{problem}")
             else:
-                files.append(RawFile(path, source, platform, folder_date, rows))
+                files.append(RawFile(path, source, platform, folder_date, rows, *span))
 
     for rel, header in (("reference/promotions.csv", S.PROMOTIONS_HEADER),
                         ("corrections/finance_corrections.csv", S.CORRECTIONS_HEADER)):

@@ -1,12 +1,13 @@
 # Runtime report
 
-*In progress. Part 1 (the Pandas baseline) is complete. Spark, tuning, file
-layout and the two runtime targets are added as they are measured.*
+*In progress. The Pandas baseline and the two runtime targets are measured. File
+layout and the scale tests are still to come.*
 
 ## Target
 
-- Full rebuild of the curated history in under 20 minutes. *First build: 63 min, not met (see below).*
-- One month reprocessed in under 3 minutes, without touching other months. *First measurements: 222-268 s, not met (see below).*
+- Full rebuild of the curated history in under 20 minutes. **Not met: 51 min** after tuning, 63 min before.
+- One month reprocessed in under 3 minutes, without touching other months. **Met on processing time:** 133-165 s
+  in 8 runs over 5 months. Borderline with Spark's start-up included: 167 s and 181 s.
 - Pandas baseline: find where and why it fails, its peak memory, and the largest
   scale it survives.
 
@@ -14,8 +15,11 @@ layout and the two runtime targets are added as they are measured.*
 
 - **Hardware / container spec:** pinned limits from the supplied
   `docker-compose.yml`, unchanged. Pandas: 2 CPUs, 2 GB, no swap.
-- **What was timed:** container start to container exit, for
-  `analyst_promo_report.py` exactly as supplied.
+  Spark: 4 CPUs, 6 GB. Both run under WSL2 on a laptop with an Intel i7-6820HQ
+  (4 physical cores, 8 threads).
+- **What was timed:** Pandas: container start to container exit, for
+  `analyst_promo_report.py` exactly as supplied. Spark: the job's own time from
+  its run log, without start-up, unless the row says otherwise.
 - **Peak memory:** the container's anonymous memory (what the program holds,
   excluding file cache), sampled about every 0.2 s. For a killed run this is the
   last reading before the kill, not the amount the script needed.
@@ -69,8 +73,41 @@ The February re-run gave identical rows in all three tables, and no other month'
 files changed (`tests/test_month_rerun.sh 2026-02`).
 
 Every month reconciled (raw = curated + rejected), and so did the whole history.
-Fastest month 106 s (2025-03), slowest 228 s (2026-08). Where the time goes has not
-been measured yet: Milestone 5 reads it from the event logs.
+Fastest month 106 s (2025-03), slowest 228 s (2026-08).
+
+### Spark: after tuning
+
+| Scenario | Runs | Result | Worst | Target met? |
+|---|---|---|---|---|
+| Full rebuild, 24 months (run `6395ecf519f4`) | 1 | 3,058 s (51.0 min) | n/a | **No** (20 min) |
+| One month, 2026-05, processing only | 2 | 134 s and 145 s | 145 s | Yes (180 s) |
+| The same runs, with Spark's start-up | 2 | 167 s and 181 s | 181 s | Borderline: one run 1 s over |
+| Other single runs, processing only: 2025-07, 2025-11 (twice), 2026-02, 2026-03, 2026-05 | 6 | 133-165 s | 165 s (2026-02) | Yes |
+
+The full rebuild was made in `lake.kloudkart_tune`. Its rows equal the real tables in
+all 24 months of events, order lines and rejects, and it reconciles with a
+difference of 0.
+
+### Why the full rebuild misses 20 minutes
+
+1. **It needs more computing than the limit allows.** The rebuild used 6,823
+   CPU-seconds. Four CPUs supply at most 4,800 in 20 minutes, so on this machine
+   better balancing alone cannot reach the target. The work itself must fall by at
+   least 30%. (The first build used 8,637.)
+2. **Most of it is two steps per month:** read, clean and hold the month in memory,
+   then write it out (`experiments/stage_report.py build_history-all 1 45`).
+3. **The laptop is part of it, but we cannot say how much.** Similar months ran at very
+   different speeds: 2025-09 to 2026-01 took 148-210 s, 2026-03 to 2026-07 took
+   81-92 s. November 2025 took 169 s in this run and 133 s on its own later. Four
+   CPUs also means half of a four-core processor's eight threads. A faster
+   processor should use fewer CPU-seconds, but we have not run it on one.
+4. **The laptop does not explain all of it.** If every month had run at the speed of
+   those five fastest recent months (16 s per million rows), the rebuild would still
+   take about 31 minutes. This is an estimate from their times, not a measurement.
+
+**Not tried:** writing each month to an Iceberg branch, checking it there and then
+publishing it. That would avoid holding the month in memory, the most promising
+saving left. It changes the design in ADR-001, and its gain is unknown.
 
 ### Pandas baseline: where and why it fails
 
@@ -106,8 +143,10 @@ Causes, all in how the script is written:
 |---|---|---|---|
 | One month, May 2026: even write and 32 shuffle partitions | 320 s (246-358) | 203 s (194-215) | -36%; still above 180 s |
 | The same, even write only | 320 s (246-358) | 225 s (220-248) | -30% |
+| One month, May 2026: all the changes below | 320 s (246-358) | 134 s and 145 s (2 runs) | about -56%; under 180 s |
+| Full rebuild | 63.2 min (1 run) | 51.0 min (1 run) | -19%; still above 20 min |
 
-Medians of three runs each, with the range in brackets, taking turns on 18 December
+The first two rows are medians of three runs each, with the range in brackets, taking turns on 18 December
 2026 in `lake.kloudkart_tune` (`experiments/tune_month.sh 2026-05 3`, raw results in
 `results/tuning_runs.csv`). In round 1 every version gave May rows identical to the
 real table.
@@ -116,6 +155,15 @@ real table.
   shuffle (15-25 s). Now four tasks write them with no shuffle first (24-44 s). One
   99 MB file became four of about 23 MB; the effect on queries is not measured yet.
 - **32 partitions instead of 200:** tasks per run fell from about 2,090 to 283.
+- **Cached month left uncompressed:** that step took 37 s compressed and 6 s not.
+- **Raw file check:** 20 s to 8.5 s, by opening each file once, in four processes.
+- **Source file name:** taken by position, not by regular expression: about 20 s to 10 s.
+- **File listing:** Spark no longer starts one task per file. July 2025 has 2,507
+  files, and listing them took about 95 s before.
+- **Fewer order exports read, cheaper duplicate check:** no clear gain in total time
+  (medians 219 s before, 226 s and 218 s after). Shuffle fell from 488 MB to 59 MB.
+- These step times are single measurements made apart from a full run, so they do not
+  add up exactly.
 - **Noise:** the unchanged version varied by 112 s, so small gains cannot be
   trusted from single runs.
 - **Evidence:** `results/spark_ui/before_*.png` and the event logs.

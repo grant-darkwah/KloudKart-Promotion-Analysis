@@ -1,6 +1,7 @@
 """Read the raw exports. Each platform's files use that platform's own schema."""
 
-from datetime import date, timedelta
+import os
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from pyspark.sql import functions as F
@@ -68,12 +69,17 @@ def files_for_month(files, source, month, first_month, last_month):
     Events arrive late: up to 7 days into a later new-platform folder, and into
     the next monthly folder on the old platform. The first and last months also
     take every earlier or later file, so rows outside the history period are
-    read once and rejected rather than never seen. Orders are small and each
-    export can hold a month's late lines, so every export is read.
+    read once and rejected rather than never seen. Order exports are chosen by the
+    first and last order time inside each file, so a month exported again later is found.
     A reconciliation against every file's row count checks these rules.
     """
     if source == "orders":
-        return [f.path for f in files if f.source == "orders"]
+        exports = [f for f in files if f.source == "orders"]
+        if os.environ.get("KK_ALL_EXPORTS") == "1" or month in (first_month, last_month):
+            return [f.path for f in exports]
+        lo, hi = datetime.combine(month, time()), datetime.combine(add_months(month, 1), time())
+        hour = timedelta(hours=1)  # app orders may move back one hour (F-01)
+        return [f.path for f in exports if f.first_ts is None or (f.first_ts - hour < hi and f.last_ts >= lo)]
     start, end = month, add_months(month, 1)
     lo = date.min if month == first_month else None
     hi = date.max if month == last_month else None
@@ -94,4 +100,7 @@ def read_files(spark, schema, paths):
     if not paths:
         return spark.createDataFrame([], schema).withColumn("source_file", F.lit(None).cast("string"))
     return (spark.read.schema(schema).parquet(*paths)
-            .withColumn("source_file", F.regexp_extract(F.input_file_name(), r"/((clickstream|orders)/.+)$", 1)))
+            .withColumn("_path", F.input_file_name())
+            # From "clickstream/" or "orders/" onwards. Not a regular expression: that took 20 s a month.
+            .withColumn("source_file", F.expr("substring(_path, greatest(instr(_path, '/clickstream/'), instr(_path, '/orders/')) + 1)"))
+            .drop("_path"))

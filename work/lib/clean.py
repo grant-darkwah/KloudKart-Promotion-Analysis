@@ -5,6 +5,8 @@ the row is curated. Splitting happens later, so both halves come from the same
 rows and always add up to what was read.
 """
 
+import os
+
 from pyspark.sql import Window, functions as F
 
 from lib import rules as R
@@ -46,7 +48,25 @@ def unify_events(old, new):
 
 
 def judge_events(events):
-    """Mark repeats (F-06) and out-of-period rows (F-08)."""
+    """Mark repeats (F-06) and out-of-period rows (F-08).
+
+    Comparing whole rows is costly and few ids repeat, so first find repeated ids
+    from a hash of the id alone. Only those rows are compared in full. Two ids that
+    happen to share a hash are compared too, and then both kept.
+    """
+    if os.environ.get("KK_FULL_DEDUPE") == "1":  # the earlier method, for timing only
+        return _compare_copies(events)
+    key = F.xxhash64("event_id")
+    repeated = events.select(key.alias("_k")).groupBy("_k").count().where("count > 1").select("_k").cache()
+    outside = F.when(~_in_period(F.col("event_ts")), "outside_history_period")
+    if repeated.isEmpty():
+        return events.withColumn("reject_reason", outside)
+    flagged = events.withColumn("_k", key)
+    single = flagged.join(F.broadcast(repeated), "_k", "left_anti").drop("_k").withColumn("reject_reason", outside)
+    return single.unionByName(_compare_copies(flagged.join(F.broadcast(repeated), "_k", "left_semi").drop("_k")))
+
+
+def _compare_copies(events):
     content = [c for c in events.columns if c not in ("source_file", "batch_month")]
     w = Window.partitionBy("event_id").orderBy("source_file")
     return (events
