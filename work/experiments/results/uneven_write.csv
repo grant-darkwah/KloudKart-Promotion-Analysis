@@ -1,0 +1,5 @@
+way,median_s,min_s,max_s,files,mb,biggest_file_mb,rows_same
+by_hash (now),22.4,21.2,32.7,14,97,18.9,True
+by_range,25.9,24.4,30.3,14,97,18.9,True
+by_range_and_time,28.8,24.3,48.9,21,95,11.2,True
+no_shuffle,22.2,18.8,27.9,56,97,4.7,True

@@ -253,6 +253,32 @@ Cost to the monthly build, run one after another on 18 December 2026, about 19:4
   product group. Whole-run times do not isolate this: the laptop's speed varied, and March
   was faster in the new layout. Write times are from Spark's event logs (`stage_report.py`).
 
+## Uneven work across tasks
+
+March 2026, 5.0 million events. Event logs of a full monthly build show one uneven stage that
+matters, the events write: 49 s, 16 tasks, 9 of them empty, the busiest with 1,802,829 rows
+(36%). Spread evenly it would end about 12 s sooner. Other stages lose 1-4 s each. Nothing
+spilled. The cause is the data: one product group holds 19.8% of the month, the next 11.4%.
+
+Four ways to share out the same write, 3 rounds each, median (fastest-slowest):
+
+| Way | Time | Files | Biggest file | Lost to uneven tasks |
+|---|---|---|---|---|
+| **Hash of product group (kept)** | 22.4 s (21.2-32.7) | 14 | 18.9 MB | 3-4 s |
+| Ranges of product group | 25.9 s (24.4-30.3) | 14 | 18.9 MB | 2-4 s |
+| Ranges of product group and time | 28.8 s (24.3-48.9) | 21 | 11.2 MB | 1 s or less |
+| No shuffle, 4 tasks | 22.2 s (18.8-27.9) | 56 | 4.7 MB | about 0 s |
+
+The times overlap, so this shows no clear gain from balancing, not that hash is fastest.
+All four wrote the same rows. The decision is in ADR-007.
+
+The fix that paid off came earlier: Iceberg's default had one task write the whole month, and
+sharing that between four took the May 2026 rebuild from 320 s to 225 s (Before / after).
+
+The 12 s comes from a single build; the test above lost only 3-4 s. To repeat:
+`experiments/uneven_write.py`, then `experiments/skew_report.py uneven-write`. Figures are in
+`experiments/results/uneven_write.csv`.
+
 ## Maintenance
 
 `jobs/maintain_tables.py`, run on the real tables on 18 December 2026: merge and sort,
