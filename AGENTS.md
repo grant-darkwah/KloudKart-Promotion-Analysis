@@ -12,11 +12,11 @@ Update **Status** whenever a step finishes.
 | 2 | Data investigation | Done |
 | 3 | Curated tables (+ first runbook) | Done, signed off 2026-12-18 |
 | 4 | Corrections and promotion table | Done, signed off 2026-12-18 |
-| 5 | Measure and tune | Measured: one month about 3 min (126-202 s since product groups, 3 of 8 runs missed); full rebuild 51 min, target missed and explained in `runtime_report.md`; layout in ADR-004. "After" Spark UI screenshots still wanted |
+| 5 | Measure and tune | Measured: one month about 3 min (126-202 s since product groups, 3 of 8 runs missed); full rebuild 51 min, target missed and explained in `runtime_report.md`; layout in ADR-004. "After" Spark UI screenshots added |
 | 6 | Is distributed processing needed? | Done: no cluster, ADR-005 |
 | 7 | Mid-project changes and maintenance | Done: correction reason, events by month and product group (now part of ADR-004), maintenance job run on the real tables. Signed off 2026-12-18 |
 | 8 | Drills | Rehearsed on test copies, runbook version 2. Real drills still to come |
-| 9 | Finish documents and improvement | Client memo drafted; improvement built (missing-data check). Uneven-work decision in ADR-006. Checked against the brief on 2026-12-19 and gaps fixed. Left: "after" screenshots, real drills, Finance's answer on five refund rows |
+| 9 | Finish documents and improvement | Client memo drafted; improvement built (missing-data check). Uneven-work decision in ADR-006. Checked against the brief on 2026-12-19 and gaps fixed. Left: real drills, Finance's answer on five refund rows |
 
 ## The goal
 
@@ -148,7 +148,7 @@ Use the exact headings in `resources/templates.md`.
 - [x] Pipeline: full rebuild, one-month reprocess, promotion table, maintenance job
 - [x] `decisions/`: 4-6 ADRs, at least: distributed or not; table layout;
       duplicates and corrections; uneven work across tasks
-- [ ] `runtime_report.md` ("after" screenshots wanted)
+- [x] `runtime_report.md`
 - [ ] `client_memo.md`: one page, no tool names (user to review)
 - [x] `improvement.md`, plus the improvement itself
 - [ ] `runbooks/recovery.md` (written; update after the real drills)

@@ -39,8 +39,8 @@ splits balanced the tasks but showed no clear gain in time.
 ## Consequences
 
 - **What this buys:** joint fewest files, and no tested way was clearly faster.
-- **What this costs:** CPUs wait near the end of the write: 3-4 s in the test, about 12 s in
-  one full monthly build.
+- **What this costs:** CPUs wait near the end of the write: 3-4 s in the test, 4-12 s in
+  seven full monthly builds.
 - **What it costs the client if I am wrong:** a few seconds a month. No figure changes:
   all four ways wrote the same rows.
 - **What would make me revisit this:** one product group passing a quarter of a month's

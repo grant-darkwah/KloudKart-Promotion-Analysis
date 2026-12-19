@@ -167,7 +167,15 @@ real table.
 - **Noise:** the unchanged version varied by 112 s, so small gains cannot be
   trusted from single runs.
 - **Effect on queries of four files instead of one:** see File layout below.
-- **Evidence:** `results/spark_ui/before_*.png` and the event logs.
+- **Evidence:** the event logs, and these pages from the history server
+  (`results/spark_ui/`). The May "after" run also has product groups.
+
+| What it shows | Before | After |
+|---|---|---|
+| Full rebuild, slowest stages | `before_full_build_stages.png` | `after_full_build_stages.png` |
+| May 2026, all stages | `before_may_stages.png` | `after_may_stages.png` |
+| May 2026, reading and cleaning | `before_may_stage7_clean.png`: 200 small tasks after a shuffle | `after_may_stage10_clean.png`: 8 tasks, no shuffle, longest 43 s |
+| May 2026, writing events | `before_may_stage38_write.png`: one task, 1.1 min | `after_may_stage46_write.png`: 16 tasks, longest 32 s with 1,890,552 rows (36%) |
 
 ### Adaptive execution on and off
 
@@ -185,7 +193,7 @@ way on 19 December 2026, in turns, changing only `spark.sql.adaptive.enabled`
   and three rounds cannot prove it.
 - **Why there is little for it to do:** we already set 32 pieces for a month, and it merged only
   21 tasks. It does not even out the events write: we fix that number of tasks ourselves, and
-  its longest task was 40-43 s with it on and 39-53 s with it off.
+  its longest task was 30-32 s with it on and 25-27 s with it off.
 - **We keep it on.** It is Spark's default and protects questions and larger data we have not
   tuned for. Turning it off for the monthly job is worth a longer test if the 3-minute target
   becomes a problem.
@@ -323,7 +331,9 @@ All four wrote the same rows. The decision is in ADR-006.
 The fix that paid off came earlier: Iceberg's default had one task write the whole month, and
 sharing that between four took the May 2026 rebuild from 320 s to 225 s (Before / after).
 
-The 12 s comes from a single build; the test above lost only 3-4 s. To repeat:
+The 12 s comes from a single build; the test above lost only 3-4 s, and the write in six May 2026
+builds on 19 December lost 4-8 s. In those builds reading and cleaning was uneven too (longest
+task 40-53 s, typical 14-22 s), but lost only 2-5 s. To repeat:
 `experiments/uneven_write.py`, then `experiments/skew_report.py uneven-write`. Figures are in
 `experiments/results/uneven_write.csv`.
 
