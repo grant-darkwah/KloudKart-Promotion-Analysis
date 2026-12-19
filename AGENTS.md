@@ -12,11 +12,11 @@ Update **Status** whenever a step finishes.
 | 2 | Data investigation | Done |
 | 3 | Curated tables (+ first runbook) | Done, signed off 2026-12-18 |
 | 4 | Corrections and promotion table | Done, signed off 2026-12-18 |
-| 5 | Measure and tune | Measured: one month about 3 min (126-184 s since ADR-006, April 2026 missed); full rebuild 51 min, target missed and explained in `runtime_report.md`; layout in ADR-004. "After" Spark UI screenshots still wanted |
+| 5 | Measure and tune | Measured: one month about 3 min (126-202 s since product groups, 3 of 8 runs missed); full rebuild 51 min, target missed and explained in `runtime_report.md`; layout in ADR-004. "After" Spark UI screenshots still wanted |
 | 6 | Is distributed processing needed? | Done: no cluster, ADR-005 |
-| 7 | Mid-project changes and maintenance | Done: correction reason, events by month and product group (ADR-006), maintenance job run on the real tables. Signed off 2026-12-18 |
+| 7 | Mid-project changes and maintenance | Done: correction reason, events by month and product group (now part of ADR-004), maintenance job run on the real tables. Signed off 2026-12-18 |
 | 8 | Drills | Rehearsed on test copies, runbook version 2. Real drills still to come |
-| 9 | Finish documents and improvement | Client memo drafted; improvement built (missing-data check). Uneven-work decision in ADR-007. Left: "after" screenshots, final check |
+| 9 | Finish documents and improvement | Client memo drafted; improvement built (missing-data check). Uneven-work decision in ADR-006. Checked against the brief on 2026-12-19 and gaps fixed. Left: "after" screenshots, real drills, Finance's answer on five refund rows |
 
 ## The goal
 
@@ -144,14 +144,14 @@ post-mortem within a day of each real drill, then update the runbook.
 
 Use the exact headings in `resources/templates.md`.
 
-- [ ] `data_findings.md`: ranked findings, reconciliation, "looked wrong, is not wrong"
-- [ ] Pipeline: full rebuild, one-month reprocess, promotion table, maintenance job
-- [ ] `decisions/`: 4-6 ADRs, at least: distributed or not; table layout;
+- [x] `data_findings.md`: ranked findings, reconciliation, "looked wrong, is not wrong"
+- [x] Pipeline: full rebuild, one-month reprocess, promotion table, maintenance job
+- [x] `decisions/`: 4-6 ADRs, at least: distributed or not; table layout;
       duplicates and corrections; uneven work across tasks
-- [ ] `runtime_report.md`
-- [ ] `client_memo.md`: one page, no tool names
+- [ ] `runtime_report.md` ("after" screenshots wanted)
+- [ ] `client_memo.md`: one page, no tool names (user to review)
 - [x] `improvement.md`, plus the improvement itself
-- [ ] `runbooks/recovery.md`
+- [ ] `runbooks/recovery.md` (written; update after the real drills)
 - [ ] `postmortems/`: one per drill
 
 Seven rubric criteria share the marks equally: diagnosis, pipeline, Iceberg

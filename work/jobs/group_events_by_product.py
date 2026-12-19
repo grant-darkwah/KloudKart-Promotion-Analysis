@@ -1,4 +1,4 @@
-"""Group an existing events table by month and product group (ADR-006), without rewriting history.
+"""Group an existing events table by month and product group (ADR-004), without rewriting history.
 
     spark-submit /home/jovyan/work/jobs/group_events_by_product.py --namespace kloudkart
 

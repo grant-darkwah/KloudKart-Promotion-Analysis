@@ -50,6 +50,9 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/run_status.py
    the cause is understood:** the message names each file and column. Tell the
    data owner; if the change is genuine and understood, update `lib/schemas.py` or
    `lib/rules.py`, then re-run.
+   **If a new export arrives in a folder of its own,** no job reads it until you ask. Check it
+   by adding `--data <that folder>` to the command in section 4, with `--namespace kloudkart_check`.
+   It stops and names any changed column.
    **If it says raw data is missing, or a month would lose rows,** go to section 7.
 3. **Any other error** (out of memory, disk full, a bug): fix the cause, then
    re-run the months *not* in `months_finished` (section 4). Finished months are
@@ -71,9 +74,19 @@ docker compose exec spark spark-submit /home/jovyan/work/jobs/run_status.py
    yet. Step 4 puts all three back in step.
 4. Re-run every month in the run's scope that is not in `months_finished` (section 4).
    Afterwards `run_status.py` must show the new run's ID on all three tables.
-5. **Leave the killed run's leftover files for now.** Readers never see them and they are
-   small (6.6 MB in the rehearsal). Maintenance deletes them once they are 72 hours old
-   (section 6). Iceberg refuses to delete any younger than 24 hours.
+5. **List what the killed run left behind,** before re-running anything. Use the run's start
+   time from `run_status.py`:
+   ```bash
+   docker compose exec spark find /home/jovyan/lake/warehouse/kloudkart -path '*/data/*' -name '*.parquet' -newermt '<start time, UTC>' -size +0 -printf '%s bytes  %p\n'
+   ```
+   For a table with no new snapshot, all its files listed here are leftovers. Keep the list.
+6. **Delete them after 24 hours.** Readers never see them, and Iceberg refuses to delete
+   younger files. The next day, with no job running:
+   ```bash
+   docker compose exec spark spark-submit /home/jovyan/work/jobs/maintain_tables.py --namespace kloudkart --steps look,orphans --orphan-hours 24
+   ```
+   Compare what it deleted with your list, and add the result to the post-mortem. If nobody
+   does this, normal maintenance deletes them after 72 hours (section 6).
 
 ## 4. Re-run one month safely
 

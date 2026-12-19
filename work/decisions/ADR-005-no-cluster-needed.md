@@ -53,7 +53,7 @@ Spark writing Iceberg tables, on one machine.
 ## Consequences
 
 - **What this buys:** no new running costs; corrections, time travel and tags keep working;
-  one month is rebuilt in 133-165 s of processing.
+  one month is usually rebuilt in 2 to 3 minutes of processing.
 - **What this costs:** a full rebuild takes 51 minutes and misses the 20-minute target, which
   the single-machine engine meets on the same laptop. We accept this because full rebuilds
   are rare and monthly runs are routine.

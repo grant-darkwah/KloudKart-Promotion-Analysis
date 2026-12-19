@@ -2,13 +2,16 @@
 
   - jobs/apply_corrections.py merges them into the existing table.
   - jobs/build_history.py applies them whenever a month is built, so a re-run
-    can never bring the wrong discounts back.
+    can never bring the wrong discounts back. It starts doing so once the first job
+    has tagged the table, so a build from empty tables still has a "before" version.
 """
 
 from pyspark.sql import Window, functions as F
 
 from lib import raw
 from lib.contract import ContractError
+
+TAG = "before_finance_corrections"  # the order table as it was before any correction
 
 
 def read_listed(spark, root):
@@ -33,6 +36,11 @@ def usable(spark, root):
     """At most one correction per order line."""
     return read_listed(spark, root).where("copy = 1").select(
         "order_id", "line_no", "correct_discount_ghs", F.col("reason").alias("correction_reason"))
+
+
+def started(spark, orders):
+    """Has jobs/apply_corrections.py tagged this table yet?"""
+    return spark.sql(f"SELECT 1 FROM {orders}.refs WHERE name = '{TAG}'").count() > 0
 
 
 def apply_to(lines, fixes):

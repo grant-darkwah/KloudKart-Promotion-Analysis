@@ -1,4 +1,4 @@
-# ADR-007: Accept uneven tasks when writing events, and keep one task per product group
+# ADR-006: Accept uneven tasks when writing events, and keep one task per product group
 
 - **Status:** Accepted
 - **Date:** 2026-12-19
@@ -7,7 +7,7 @@
 ## Context
 
 Iceberg's default gave a whole month of events to one task while three CPUs waited. Sharing
-the write between four tasks cut the May 2026 rebuild from 320 s to 225 s. ADR-006 then sent
+the write between four tasks cut the May 2026 rebuild from 320 s to 225 s. ADR-004 then sent
 each product group to one task, and the groups are not equal: in March 2026 the biggest is
 19.8% of events and the busiest task wrote 36% of them (`runtime_report.md`, Uneven work).
 

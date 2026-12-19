@@ -1,0 +1,38 @@
+query,layout,files_opened,mb_of_columns_needed,mb_of_files_opened
+3 hours,one_file,1,33.1,99.4
+3 hours,four_files,4,28.2,84.3
+3 hours,four_snappy,4,37.6,113.7
+3 hours,four_gzip,4,29.0,83.8
+3 hours,200_small_files,200,35.4,108.8
+3 hours,four_by_time,1,4.4,18.0
+3 hours,daily_partitions,1,0.5,1.9
+7 days,one_file,1,31.7,99.4
+7 days,four_files,4,27.1,84.3
+7 days,four_snappy,4,35.9,113.7
+7 days,four_gzip,4,27.9,83.8
+7 days,200_small_files,200,34.2,108.8
+7 days,four_by_time,2,8.2,36.1
+7 days,daily_partitions,14,4.2,16.6
+whole month,one_file,1,31.7,99.4
+whole month,four_files,4,27.1,84.3
+whole month,four_snappy,4,35.9,113.7
+whole month,four_gzip,4,27.9,83.8
+whole month,200_small_files,200,34.2,108.8
+whole month,four_by_time,4,16.5,72.0
+whole month,daily_partitions,61,18.2,72.0
+"month by day, one category",four_files,4,28.2,84.3
+"month by day, one category",daily_partitions,61,19.4,72.0
+"month by day, one category",daily_by_product,31,24.2,72.2
+"month by day, one category",month_and_product_group,4,3.6,14.8
+"7 days by day, one category",four_files,4,28.2,84.3
+"7 days by day, one category",daily_partitions,14,4.4,16.6
+"7 days by day, one category",daily_by_product,7,5.4,16.6
+"7 days by day, one category",month_and_product_group,4,3.6,14.8
+"month by day, every category",four_files,4,28.2,84.3
+"month by day, every category",daily_partitions,61,19.4,72.0
+"month by day, every category",daily_by_product,31,24.2,72.2
+"month by day, every category",month_and_product_group,14,18.3,78.7
+"one category, by product ids",old,12,82.2,244.7
+"one category, by product ids",new,12,15.8,49.4
+every category,old,12,82.2,244.7
+every category,new,39,77.2,244.2

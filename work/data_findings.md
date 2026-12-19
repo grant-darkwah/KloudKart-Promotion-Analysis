@@ -6,12 +6,12 @@ Finance's corrections are applied (F-05).*
 ## Summary
 
 The exports hold 107.9 million shopper events and 5.3 million order lines from two
-platforms. Eight real problems were found. Four would change Nana's answer if
+platforms. Nine real problems were found. Four would change Nana's answer if
 missed: app orders stamped an hour late cut every flash sale from March 2025 to
 April 2026 by 14-20% of its orders; renamed events would show zero views and cart
 adds for every promotion after mid-July 2025; one wholesale buyer is 35% of
 revenue and can swing a sale's result alone; and November 2025, the Black Friday
-month, was exported twice. Each has a decision and a check. Eleven things that
+month, was exported twice. Each has a decision and a check. Twelve things that
 look wrong were tested and are genuine. The product catalogue and promotion
 calendar are clean, and every product in orders and events is in the catalogue.
 
@@ -34,7 +34,8 @@ rejected row is in `lake.kloudkart.rejects` with its reason and the whole raw ro
 
 ## Findings, ranked by risk
 
-Ranked by how far each would move the promotion results if missed.
+Ranked by how far each would move the promotion results if missed. The numbers are only
+labels: F-09 was written up last but ranks seventh.
 
 ### F-01: App order times are one hour late — Severity: High
 
@@ -89,6 +90,15 @@ Ranked by how far each would move the promotion results if missed.
 - **Effect on the client's number:** doubles views, cart adds and purchases on 10-12 February. Those days could be picked as "ordinary days" for comparing February sales, which would make the sales look weaker.
 - **What I did about it:** decision: keep the first delivery and reject the repeat with a reason. After that, February's purchase events equal its order lines (209,168, with app times corrected as in F-01).
 - **Residual risk:** relies on event ids being unique. Repeats with a new id would not be caught.
+
+### F-09: Event prices change from cedis to pesewas — Severity: Medium
+
+- **What it is:** the new platform records the price on each event in pesewas (`price_pesewas`, a whole number); the old one used cedis (`price_ghs`). One cedi is 100 pesewas.
+- **How I detected it:** compared the columns of both platforms' files, then every event price with the product's catalogue price (`profile_events.py`, `profile_reference.py`).
+- **Scale:** 67.6 million events with a price, everything from 13 July 2025.
+- **Effect on the client's number:** promotion revenue comes from order lines, so it would not change. Read with the old column name, the new platform's event prices come out empty. Read as cedis, they are 100 times too high, and so is any later sum of event prices, such as abandoned carts.
+- **What I did about it:** each platform is read with its own column list, and prices are stored in cedis. The job stops if an event price falls outside the expected range around the catalogue price. After conversion the middle price is GHS 149.99 on the old platform and 133.99 on the new.
+- **Residual risk:** none known. The same files also mark times as UTC and add an app version; both are handled the same way.
 
 ### F-07: Anonymous shoppers are recorded differently — Severity: Low
 

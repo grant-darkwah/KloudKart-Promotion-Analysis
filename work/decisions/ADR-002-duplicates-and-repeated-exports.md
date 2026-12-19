@@ -77,9 +77,16 @@ in `lake.kloudkart.finance_corrections` with their outcome.
 
 - **How:** `jobs/apply_corrections.py` tags the table `before_finance_corrections`, then
   merges the discounts in one commit. `jobs/build_history.py` applies the same rules
-  inside each month's commit, so a month re-run cannot bring the wrong discounts back.
+  inside each month's commit, so a month re-run cannot bring the wrong discounts back. It
+  starts once the tag exists, so a build from empty tables also keeps a "before" version.
 - **Evidence that they fit:** all 1,884 are app lines in the FS2603A sale with a discount
   of zero; each new discount is 25% of the line, to within half a pesewa; no zero-discount
   line in the sale is missing from the list (`experiments/check_corrections.py`).
 - **Why not create the five missing orders:** it would invent sales we have no record of.
+- **Why each line was corrected:** Finance later asked for this. We added a `correction_reason`
+  column to the existing table, which rewrote no files, then filled it from Finance's list.
+  That rewrote only March 2026, where all 1,884 lines are. It is empty for every other line.
+  The tagged version from before the corrections still opens, without the column
+  (`tests/check_correction_reason.py`). We chose one column over a separate lookup table so
+  that nobody has to join tables to see why a figure changed.
 - **If Finance lists one line with two different discounts,** the job stops and asks.

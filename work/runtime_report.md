@@ -8,7 +8,8 @@ scale tests are measured.*
 - Full rebuild of the curated history in under 20 minutes. **Not met: 51 min** after tuning, 63 min before.
 - One month reprocessed in under 3 minutes, without touching other months. **Met in most runs,
   with little room.** Before the partition change: 133-165 s of processing in 8 runs over 5 months.
-  After it: 126, 172 and **184 s (April 2026, missed)**. With Spark's start-up: 140-199 s.
+  After it: 126-202 s in 8 runs over 3 months, **3 of them over 180 s** (184 s April, 202 s
+  March in a drill rehearsal, 185 s May). With Spark's start-up: 140-235 s.
 - Pandas baseline: find where and why it fails, its peak memory, and the largest
   scale it survives.
 
@@ -168,6 +169,48 @@ real table.
 - **Effect on queries of four files instead of one:** see File layout below.
 - **Evidence:** `results/spark_ui/before_*.png` and the event logs.
 
+### Adaptive execution on and off
+
+Spark can change its plan while a job runs: merge small pieces of work, or split uneven ones.
+It is on by default, and every other result here has it on. We built May 2026 three times each
+way on 19 December 2026, in turns, changing only `spark.sql.adaptive.enabled`
+(`experiments/tune_month.sh 2026-05 3 aqe`). All six runs gave the same rows as the real table.
+
+| One month, May 2026 | Processing, median (range) | With start-up, median | Stages | Tasks | Shuffled | Spilled to disk | CPU-seconds |
+|---|---|---|---|---|---|---|---|
+| On (default, kept) | 168 s (166-185) | 213 s | 38 | 292 | 485 MB | 0 | 332-380 |
+| Off | 149 s (132-179) | 182 s | 35 | 313 | 485 MB | 0 | 279-331 |
+
+- **It does not speed up this job.** Off was quicker in all three rounds, but the ranges overlap
+  and three rounds cannot prove it.
+- **Why there is little for it to do:** we already set 32 pieces for a month, and it merged only
+  21 tasks. It does not even out the events write: we fix that number of tasks ourselves, and
+  its longest task was 40-43 s with it on and 39-53 s with it off.
+- **We keep it on.** It is Spark's default and protects questions and larger data we have not
+  tuned for. Turning it off for the monthly job is worth a longer test if the 3-minute target
+  becomes a problem.
+
+### Tasks, shuffle and spill, before and after
+
+From Spark's event logs (`experiments/run_evidence.py <log id>`). The log ID is the end of the
+application ID in the history server.
+
+| Run | Log ID | Tasks | Shuffled | Spilled to disk | CPU-seconds |
+|---|---|---|---|---|---|
+| Full rebuild, before tuning | 1797551964910 | 61,064 | 18,969 MB | 0 | 8,637 |
+| Full rebuild, after tuning | 1797596899889 | 6,990 | 1,641 MB | 0 | 6,823 |
+| May 2026, before tuning | 1797579679198 | 2,088 | 948 MB | 0 | 443 |
+| May 2026, after tuning | 1797596469563 | 268 | 74 MB | 0 | 317 |
+| May 2026, after tuning and product groups | 1797662337439 | 292 | 485 MB | 0 | 335 |
+| May 2026, 3x the rows | 1797610960311 | 273 | 222 MB | 0 | 1,478 |
+| December 2025, 3x the rows | 1797610090772 | 273 | 278 MB | **269 MB** | 1,835 |
+
+- **Nothing spills at today's volume.** At three times the volume, the largest month no longer
+  fits in memory during one step and spills. That is the first sign of the limit.
+- **Product groups brought some shuffle back,** because rows must be gathered by group.
+- The 3x runs were made before product groups.
+- Uneven tasks have their own section below.
+
 ## File layout
 
 May 2026 events, 5,216,165 rows, written seven ways; every copy was checked to hold the
@@ -175,16 +218,22 @@ same rows. Seconds are the median of 3 timed rounds (range in brackets) after on
 Code: `experiments/layout_test.py`; raw results: `results/layout_month.csv`,
 `layout_scan.csv`, `layout_full.csv`.
 
-| Layout | Files | Size (MB) | 3-hour window (s) | 7 days (s) | Whole month (s) | Rows read for 3 hours |
-|---|---|---|---|---|---|---|
-| One file, zstd | 1 | 99 | 3.18 (2.19-5.23) | 1.64 (1.50-1.70) | 3.41 (3.34-3.47) | 5,216,165 |
-| **Four files, zstd (what the job writes now)** | 4 | 84 | 2.72 (2.66-4.17) | 1.75 (1.41-1.81) | 2.09 (1.79-2.73) | 5,216,165 |
-| Four files, snappy | 4 | 114 | 2.59 (2.55-2.74) | 1.04 (1.03-1.43) | 1.79 (1.77-1.96) | 5,216,165 |
-| Four files, gzip | 4 | 84 | 2.56 (1.78-3.15) | 1.31 (1.14-2.06) | 2.54 (1.93-2.68) | 5,216,165 |
-| 200 small files | 200 | 109 | 5.69 (4.80-5.83) | 4.10 (3.77-4.23) | 5.29 (4.11-5.48) | 5,216,165 |
-| Four files, sorted by time | 4 | 72 | 0.84 (0.71-1.44) | 1.32 (1.04-1.83) | 1.78 (1.77-1.90) | 1,307,709 |
-| Daily partitions, sorted by time | 61 | 72 | 0.76 (0.48-1.12) | 1.03 (0.99-1.24) | 2.97 (2.48-3.36) | 138,487 |
+| Layout | Files | Size (MB) | 3-hour window (s) | 7 days (s) | Whole month (s) | Rows read for 3 hours | MB read: 3 hours / 7 days / month |
+|---|---|---|---|---|---|---|---|
+| One file, zstd | 1 | 99 | 3.18 (2.19-5.23) | 1.64 (1.50-1.70) | 3.41 (3.34-3.47) | 5,216,165 | 33.1 / 31.7 / 31.7 |
+| **Four files, zstd (the first layout)** | 4 | 84 | 2.72 (2.66-4.17) | 1.75 (1.41-1.81) | 2.09 (1.79-2.73) | 5,216,165 | 28.2 / 27.1 / 27.1 |
+| Four files, snappy | 4 | 114 | 2.59 (2.55-2.74) | 1.04 (1.03-1.43) | 1.79 (1.77-1.96) | 5,216,165 | 37.6 / 35.9 / 35.9 |
+| Four files, gzip | 4 | 84 | 2.56 (1.78-3.15) | 1.31 (1.14-2.06) | 2.54 (1.93-2.68) | 5,216,165 | 29.0 / 27.9 / 27.9 |
+| 200 small files | 200 | 109 | 5.69 (4.80-5.83) | 4.10 (3.77-4.23) | 5.29 (4.11-5.48) | 5,216,165 | 35.4 / 34.2 / 34.2 |
+| Four files, sorted by time | 4 | 72 | 0.84 (0.71-1.44) | 1.32 (1.04-1.83) | 1.78 (1.77-1.90) | 1,307,709 | 4.4 / 8.2 / 16.5 |
+| Daily partitions, sorted by time | 61 | 72 | 0.76 (0.48-1.12) | 1.03 (0.99-1.24) | 2.97 (2.48-3.36) | 138,487 | 0.5 / 4.2 / 18.2 |
 
+- **MB read** is the compressed size of the columns a question needs, in the files it opens. It is
+  worked out from Iceberg's record of each file, because Spark's "input size" stays near zero
+  for these tables. The number of files agrees with the query plans in all 36 cases
+  (`experiments/bytes_scanned.py`, `results/bytes_scanned.csv`).
+- **The job no longer writes four files a month.** It writes 14, one per product group: see
+  Partition change.
 - **Order matters most.** Unsorted files each cover the whole month, so a 3-hour question
   opens all of them. Sorted, it opens one of four and is about 3 times faster. Sorted files
   are also 14% smaller.
@@ -200,34 +249,33 @@ Code: `experiments/layout_test.py`; raw results: `results/layout_month.csv`,
   snappy and gzip copies). Roughly 20 s more in a month that takes 133-165 s would leave
   little room under 180 s.
 - **Limits:** three rounds on a noisy laptop, so differences under about a second are not
-  reliable. Spark's "input size" stays near zero for these reads, so rows read come from
-  the query plans.
+  reliable. Rows read come from the query plans.
 
 ## Partition change: 90-day questions by day and category
 
-Events were regrouped from month only to month and blocks of 100 product IDs (ADR-006).
+Events were regrouped from month only to month and blocks of 100 product IDs (ADR-004).
 First, May 2026 was written in three candidate layouts. Question: one category
 (Groceries), by day. Median of 3 rounds (range in brackets).
 Code: `experiments/layout_test.py write_products`, then `category`; raw results:
 `results/layout_category.csv`, `layout_scan_category.csv`.
 
-| Layout | Files | Rows read, month | Month (s) | Rows read, 7 days | 7 days (s) |
-|---|---|---|---|---|---|
-| Month only | 4 | 5,216,165 | 1.44 (1.41-1.56) | 5,216,165 | 1.79 (1.11-1.84) |
-| Daily, sorted by time | 61 | 5,216,165 | 3.08 (2.53-3.23) | 1,212,453 | 0.83 (0.67-0.98) |
-| Daily, sorted by product | 31 | 5,216,165 | 1.37 (1.32-1.95) | 1,212,453 | 0.73 (0.67-0.90) |
-| **Month and product group** | 14 | 910,797 | 1.30 (1.03-1.57) | 910,797 | 1.25 (0.81-1.86) |
+| Layout | Files | Rows read, month | Month (s) | Rows read, 7 days | 7 days (s) | MB read: month / 7 days |
+|---|---|---|---|---|---|---|
+| Month only | 4 | 5,216,165 | 1.44 (1.41-1.56) | 5,216,165 | 1.79 (1.11-1.84) | 28.2 / 28.2 |
+| Daily, sorted by time | 61 | 5,216,165 | 3.08 (2.53-3.23) | 1,212,453 | 0.83 (0.67-0.98) | 19.4 / 4.4 |
+| Daily, sorted by product | 31 | 5,216,165 | 1.37 (1.32-1.95) | 1,212,453 | 0.73 (0.67-0.90) | 24.2 / 5.4 |
+| **Month and product group** | 14 | 910,797 | 1.30 (1.03-1.57) | 910,797 | 1.25 (0.81-1.86) | 3.6 / 3.6 |
 
 Then the test copy's existing table was changed and March to May 2026 were rebuilt. Old
 and new are the same table, read before and after by time travel, taking turns. 90 days
 (3 March to 31 May 2026), median of 5 rounds. Code: `experiments/partition_change.py`;
 raw results: `results/partition_change.csv`.
 
-| Question | Rows read, old | Rows read, new | Old (s) | New (s) |
-|---|---|---|---|---|
-| One category, by product IDs | 15,116,333 | 2,746,609 | 5.94 (3.32-7.79) | 2.86 (1.26-3.15) |
-| One category, by its name | 15,116,333 | 2,746,609 | 3.77 (2.92-6.21) | 2.51 (1.44-4.71) |
-| Every category | 15,116,333 | 14,170,316 | 9.45 (6.63-12.73) | 8.05 (6.90-8.17) |
+| Question | Rows read, old | Rows read, new | MB read, old | MB read, new | Old (s) | New (s) |
+|---|---|---|---|---|---|---|
+| One category, by product IDs | 15,116,333 | 2,746,609 | 82.2 | 15.8 | 5.94 (3.32-7.79) | 2.86 (1.26-3.15) |
+| One category, by its name | 15,116,333 | 2,746,609 | 82.2 | not worked out | 3.77 (2.92-6.21) | 2.51 (1.44-4.71) |
+| Every category | 15,116,333 | 14,170,316 | 82.2 | 77.2 | 9.45 (6.63-12.73) | 8.05 (6.90-8.17) |
 
 - **Only the first question shows a clear time gain.** In the other two the ranges overlap.
   The rows read do not depend on laptop speed.
@@ -270,7 +318,7 @@ Four ways to share out the same write, 3 rounds each, median (fastest-slowest):
 | No shuffle, 4 tasks | 22.2 s (18.8-27.9) | 56 | 4.7 MB | about 0 s |
 
 The times overlap, so this shows no clear gain from balancing, not that hash is fastest.
-All four wrote the same rows. The decision is in ADR-007.
+All four wrote the same rows. The decision is in ADR-006.
 
 The fix that paid off came earlier: Iceberg's default had one task write the whole month, and
 sharing that between four took the May 2026 rebuild from 320 s to 225 s (Before / after).

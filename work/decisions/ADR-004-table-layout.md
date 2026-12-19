@@ -1,71 +1,91 @@
-# ADR-004: Keep monthly partitions and four zstd files a month; sort by time in maintenance
+# ADR-004: Partition events by month and blocks of 100 product IDs, in zstd files; sort in maintenance
 
-- **Status:** Accepted. Partitioning of events changed by ADR-006, which also
-  reduces what sorting by time saves (`runtime_report.md`, Maintenance)
+- **Status:** Accepted. First version 2026-12-18 (months only); product blocks added the same
+  day, when the client's questions changed
 - **Date:** 2026-12-18
 - **Decision owner:** Grant Sarfo Darkwah
 
 ## Context
 
-The curated events hold 107.5 million rows over 24 months, about 1.7-2.0 GB on disk.
-Most questions ask about a few hours (a flash sale and its comparison days) or a few
-weeks. The same tables must let one month be rebuilt in under 3 minutes, which takes
-133-165 s today. We measured seven layouts of one month and two of the full history
-(`runtime_report.md`, File layout).
+The curated events hold 107.5 million rows over 24 months, about 1.7-2.0 GB on disk. One
+month must rebuild in under 3 minutes. Our first layout was one partition a month in four
+files, chosen when most questions were about a few hours or weeks. Part-way through, the
+client's questions moved to the last 90 days, by day and by category. Monthly files made a
+question about one category read every category. Events have no category column, but each
+category is its own unbroken range of product IDs. History must not be rewritten to make
+the change. All figures are in `runtime_report.md` (File layout, Partition change).
 
 ## Decision
 
-Keep one partition per month and zstd compression. The monthly build writes four
-event files, one per CPU, unsorted. Sorting by event time is done later by the
-maintenance job (Milestone 7), not in the monthly build.
+Partition events by month and by `truncate(100, product_id)`, named `product_group`, with zstd
+compression. The monthly build sends each group to one task, so a month is 14 files, unsorted.
+The maintenance job sorts by time later. Files already written keep the old layout until their
+month is rebuilt or compacted. Order lines stay partitioned by month only.
 
 ## Alternatives considered
 
-### Alternative A: Sort by time during the monthly build
+### Alternative A: Keep monthly partitions (our first layout)
 
-- **How it would work:** spread the month over four time ranges, then sort each before writing.
-- **Why it is attractive:** a 3-hour question ran about 3 times faster (0.84 s against
-  2.72 s) and read 1.3 million rows instead of 5.2 million. Files were 14% smaller.
-- **Why rejected:** one test write took 86 s against 65-70 s unsorted. Adding roughly 20 s
-  leaves little room under the 3-minute target. Maintenance gives the same files later.
+- **How it would work:** change nothing: four files a month.
+- **Why it is attractive:** the cheapest write and the fewest files.
+- **Why rejected:** a 90-day question about one category reads 82 MB and 15.1 million rows,
+  against 16 MB and 2.7 million.
 
 ### Alternative B: Daily partitions
 
-- **How it would work:** one partition per day instead of per month.
-- **Why it is attractive:** the fewest rows read for short windows (138,487 for 3 hours).
-- **Why rejected (for now):** no clear gain over sorted monthly files for 3 hours or 7 days,
-  and slower for the whole month (2.97 s against 1.78 s). Our test made 61 files for one
-  month, and small files were the worst layout tested. Milestone 7 looks at this again for
-  90-day questions.
+- **How it would work:** one partition a day, sorted by time or by product.
+- **Why it is attractive:** reads least for short windows (0.5 MB for 3 hours), and was fastest
+  for one category over 7 days (0.73 s against 1.25 s).
+- **Why rejected:** a 90-day question covers whole days, so it still opens every file. For one
+  category over a month it read 24 MB, against 3.6 MB. It also makes 31 files a month or more.
 
-### Alternative C: Snappy or gzip instead of zstd
+### Alternative C: Add a category column and partition by it
+
+- **How it would work:** copy the category from the product list into every event.
+- **Why it is attractive:** four groups a month, and the plainest to explain.
+- **Why rejected:** it changes the schema Module 5B relies on, and old rows would need
+  rewriting to fill it. Not measured.
+
+### Alternative D: Sort by time during the monthly build
+
+- **How it would work:** spread the month over four time ranges and sort each before writing.
+- **Why it is attractive:** in monthly files a 3-hour question ran about 3 times faster.
+- **Why rejected:** roughly 20 s more per month, with little room under 3 minutes. Maintenance
+  sorts instead. In the new layout sorting saves only size, about 12%.
+
+### Alternative E: Snappy or gzip instead of zstd
 
 - **How it would work:** change one table property.
 - **Why it is attractive:** snappy is cheap to unpack; gzip is widely supported.
-- **Why rejected:** snappy files were 36% larger for at best a slight gain. Gzip was the
-  same size with no clear difference in speed.
+- **Why rejected:** snappy files were 36% larger for at best a slight gain. Gzip was the same
+  size with no clear difference in speed.
 
-### Alternative D: One file a month
+### Alternative F: One file a month, or many small ones
 
-- **How it would work:** Iceberg's default here: one task writes the whole month.
-- **Why it is attractive:** fewest files.
-- **Why rejected:** one CPU writes while three wait, which made the month slower to
-  build. Four files showed no clear loss on the 24-month tables.
+- **How it would work:** one task writes the month (Iceberg's default here), or 200 tasks do.
+- **Why it is attractive:** one file is the simplest to manage; many are the easiest to write.
+- **Why rejected:** one CPU writes while three wait, which made builds slower. 200 small files
+  were about twice as slow or more on every question.
 
 ## Consequences
 
-- **What this buys:** the monthly build stays under 3 minutes of processing, and file
-  counts stay low (tens of files, not thousands).
-- **What this costs:** until maintenance runs, a short-window question reads the whole
-  month. A rebuilt month goes back to unsorted and needs maintenance again.
-- **What it costs the client if I am wrong:** slower questions, by a few seconds. No
-  figure changes: every layout held exactly the same rows.
-- **What would make me revisit this:** many more short-window questions, three times the
-  data, or a monthly build with enough time to spare for the sort.
+- **What this buys:** about 80% fewer bytes and rows read for one category over 90 days, also
+  when the question only names the category and joins to the product list.
+- **What this costs:** writing a month of events took 41 s against 32 s (March) and 62 s against
+  33 s (May). April took 184 s of processing, over the 3-minute target. Files per month go
+  from 4 to 14, the smallest about 0.1 MB.
+- **Short windows lose out:** each file covers a whole month, so a 3-hour question reads the
+  whole month even when sorted: 0.80 s against 0.48 s for monthly files sorted by time.
+- **What it costs the client if I am wrong:** slower questions and month rebuilds, by seconds.
+  No figure changes: every layout held exactly the same rows.
+- **What would make me revisit this:** month rebuilds that regularly pass 3 minutes, mostly
+  single-week questions, product IDs that stop following categories, or three times the data.
 
 ## What this survives
 
-- Changing partitions or order later: Iceberg applies new settings to new files and
-  still reads the old ones.
-- Differences under about a second are not reliable (three rounds on a noisy laptop).
-  The rows-read counts do not depend on speed, and they support the sorting result.
+- Another change of layout: Iceberg applies new settings to new files and still reads old ones.
+  The same is true of undoing this one.
+- New products: a new ID falls into a block by itself. If categories start sharing a block,
+  answers stay right and only the saving shrinks.
+- Slow laptops: differences under about a second are not reliable, but bytes and rows read do
+  not depend on speed, and they are what the decision rests on.

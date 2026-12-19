@@ -19,7 +19,7 @@ sys.path.insert(0, "/home/jovyan/work")
 from lib import corrections, job, tables as T  # noqa: E402
 from lib.session import get_spark  # noqa: E402
 
-JOB, TAG = "apply_corrections", "before_finance_corrections"
+JOB, TAG = "apply_corrections", corrections.TAG
 
 
 def parse_args():

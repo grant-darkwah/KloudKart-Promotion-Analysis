@@ -1,7 +1,7 @@
 # Memo to Nana
 
 **From:** Grant Sarfo Darkwah
-**Date:** 18 December 2026
+**Date:** 19 December 2026
 **Subject:** Which promotions earned their discounts, and where to put next quarter's budget
 
 ## What I found
@@ -22,13 +22,17 @@ Marketing is right about appliances and phones. Finance is right about groceries
 grocery sale, shoppers mostly stop buying everything else. Sales on the day before and
 the three days after were within about 2% of normal, so they did not simply move.
 
+**What Finance's corrections changed:** one sale, the fashion sale of 17 March 2026, where orders
+from the app had no discount recorded. With the right discounts its gain falls from GHS 986,000
+to GHS 813,000. It still beat an ordinary day, and my advice stays the same.
+
 ## What I built
 
 | What you asked for | Status | Evidence |
 |---|---|---|
 | What promotions did against ordinary days | Done | All 74 compared; usual error about 11% for a two-hour sale |
 | A history you can trust and correct | Done | All 113 million records kept, or set aside with a reason; Finance's corrections applied, earlier figures kept |
-| One month redone in under 3 minutes | Mostly | Usually 2 to 3½ minutes; once 5 |
+| One month redone in under 3 minutes | Mostly | Usually 2 to 4 minutes; once 5 |
 | The whole history redone in under 20 minutes | **Not met** | 51 minutes |
 | Do we need to pay for more computers? | No | One ordinary computer handled today's volume and three times as much |
 

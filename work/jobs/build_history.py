@@ -72,6 +72,9 @@ def main():
         products = raw.read_products(spark, args.data).cache()
         wholesale = {r.customer_id for r in spark.table(f"lake.{ns}.wholesale_customers").collect()}
         fixes = corrections.usable(spark, args.data).cache()
+        corrected = corrections.started(spark, f"lake.{ns}.order_lines")
+        if not corrected:
+            fixes = fixes.where("false")  # keep a "before" version; apply_corrections.py tags it first
         for month in args.months:
             t0 = time.time()
             read, curated, rejected, details = M.build_month(spark, ns, files, month, products, wholesale, fixes, run.id,
@@ -80,7 +83,7 @@ def main():
             T.log(spark, ns, run.id, JOB, "month_done", month, read, curated, rejected, details)
             print(f"  {month:%Y-%m}: read {read:,}  curated {curated:,}  rejected {rejected:,}  "
                   f"({details['seconds']}s)  {details['counts']}", flush=True)
-        run.details = {"seconds": round(time.time() - started, 1)}
+        run.details = {"seconds": round(time.time() - started, 1), "finance_corrections": corrected}
         if args.all:
             run.details["reconciliation"] = rec = M.reconcile_all(spark, ns, files)
             print(f"reconciliation: {rec}", flush=True)
@@ -88,6 +91,9 @@ def main():
             if bad:
                 raise contract.ContractError(f"STOPPED: raw rows do not reconcile with the tables: {bad}")
     print(f"run {run.id} succeeded in {run.details['seconds']}s", flush=True)
+    if not corrected:
+        print("NEXT: Finance's corrections are NOT in these tables yet. Run jobs/apply_corrections.py "
+              "before using any figure.", flush=True)
 
 
 if __name__ == "__main__":
