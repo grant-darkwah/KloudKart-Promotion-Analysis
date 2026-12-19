@@ -8,6 +8,7 @@ are new activity, not repeats. Files, folders and columns stay the same: each da
 export simply holds three times as much. Customers, products, promotions and Finance's
 list are unchanged, so corrections touch the original order lines only.
 """
+
 import shutil
 import sys
 import time
@@ -29,7 +30,9 @@ def triple(path):
         copy = rows
         for name in set(IDS) & set(rows.column_names):
             i = copy.schema.get_field_index(name)
-            copy = copy.set_column(i, copy.schema.field(i), pc.binary_join_element_wise(copy[name], pa.scalar(suffix), ""))
+            copy = copy.set_column(
+                i, copy.schema.field(i), pc.binary_join_element_wise(copy[name], pa.scalar(suffix), "")
+            )
         parts.append(copy)
     target = TARGET / path.relative_to(SOURCE)
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -24,13 +24,17 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, "/home/jovyan/work")
-from lib import contract, corrections, job, month as M, raw, rules as R, tables as T  # noqa: E402
+from lib import contract, corrections, job, raw  # noqa: E402
+from lib import month as M
+from lib import rules as R
+from lib import tables as T
 from lib.session import get_spark  # noqa: E402
 
 JOB = "build_history"
 
 
 def parse_args():
+    """Command-line options, with --all or --month turned into a list of months."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     scope = ap.add_mutually_exclusive_group(required=True)
     scope.add_argument("--all", action="store_true", help="every month of the history")
@@ -63,8 +67,13 @@ def main():
     M.configure(spark)
     T.create_tables(spark, ns)
     started = time.time()
-    with job.logged_run(spark, ns, JOB, f"scope={scope} data={args.data}"
-                        + (f" accepted less data: {args.accept_less_data}" if args.accept_less_data else "")) as run:
+    with job.logged_run(
+        spark,
+        ns,
+        JOB,
+        f"scope={scope} data={args.data}"
+        + (f" accepted less data: {args.accept_less_data}" if args.accept_less_data else ""),
+    ) as run:
         print(f"run {run.id}: {scope} from {args.data} into lake.{ns}", flush=True)
         files = contract.check_raw_files(args.data)
         if not args.accept_less_data:
@@ -77,12 +86,16 @@ def main():
             fixes = fixes.where("false")  # keep a "before" version; apply_corrections.py tags it first
         for month in args.months:
             t0 = time.time()
-            read, curated, rejected, details = M.build_month(spark, ns, files, month, products, wholesale, fixes, run.id,
-                                                              accept_less=bool(args.accept_less_data))
+            read, curated, rejected, details = M.build_month(
+                spark, ns, files, month, products, wholesale, fixes, run.id, accept_less=bool(args.accept_less_data)
+            )
             details["seconds"] = round(time.time() - t0, 1)
             T.log(spark, ns, run.id, JOB, "month_done", month, read, curated, rejected, details)
-            print(f"  {month:%Y-%m}: read {read:,}  curated {curated:,}  rejected {rejected:,}  "
-                  f"({details['seconds']}s)  {details['counts']}", flush=True)
+            print(
+                f"  {month:%Y-%m}: read {read:,}  curated {curated:,}  rejected {rejected:,}  "
+                f"({details['seconds']}s)  {details['counts']}",
+                flush=True,
+            )
         run.details = {"seconds": round(time.time() - started, 1), "finance_corrections": corrected}
         if args.all:
             run.details["reconciliation"] = rec = M.reconcile_all(spark, ns, files)
@@ -92,8 +105,11 @@ def main():
                 raise contract.ContractError(f"STOPPED: raw rows do not reconcile with the tables: {bad}")
     print(f"run {run.id} succeeded in {run.details['seconds']}s", flush=True)
     if not corrected:
-        print("NEXT: Finance's corrections are NOT in these tables yet. Run jobs/apply_corrections.py "
-              "before using any figure.", flush=True)
+        print(
+            "NEXT: Finance's corrections are NOT in these tables yet. Run jobs/apply_corrections.py "
+            "before using any figure.",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

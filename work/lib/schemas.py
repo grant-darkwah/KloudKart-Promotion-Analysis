@@ -12,8 +12,16 @@ renamed column with NULL. So each is read with its own schema.
 from datetime import date
 
 from pyspark.sql.types import (
-    DateType, DecimalType, DoubleType, IntegerType, LongType, StringType,
-    StructField, StructType, TimestampNTZType, TimestampType,
+    DateType,
+    DecimalType,
+    DoubleType,
+    IntegerType,
+    LongType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampNTZType,
+    TimestampType,
 )
 
 MONEY = DecimalType(12, 2)
@@ -25,29 +33,41 @@ def _struct(*columns):
 
 def _clickstream(time_type, price, *extra):
     return _struct(
-        ("event_id", StringType()), ("session_id", StringType()),
-        ("customer_id", LongType()), ("product_id", IntegerType()),
-        ("event_type", StringType()), ("event_ts", time_type), price,
-        ("device", StringType()), ("city", StringType()),
-        ("referrer", StringType()), ("order_id", StringType()), *extra,
+        ("event_id", StringType()),
+        ("session_id", StringType()),
+        ("customer_id", LongType()),
+        ("product_id", IntegerType()),
+        ("event_type", StringType()),
+        ("event_ts", time_type),
+        price,
+        ("device", StringType()),
+        ("city", StringType()),
+        ("referrer", StringType()),
+        ("order_id", StringType()),
+        *extra,
     )
 
 
 def _orders(customer_type):
     return _struct(
-        ("order_id", StringType()), ("line_no", IntegerType()),
-        ("customer_id", customer_type), ("product_id", IntegerType()),
-        ("quantity", IntegerType()), ("unit_price_ghs", MONEY),
-        ("discount_ghs", MONEY), ("promo_code", StringType()),
-        ("order_ts", TimestampNTZType()), ("channel", StringType()),
-        ("city", StringType()), ("status", StringType()),
+        ("order_id", StringType()),
+        ("line_no", IntegerType()),
+        ("customer_id", customer_type),
+        ("product_id", IntegerType()),
+        ("quantity", IntegerType()),
+        ("unit_price_ghs", MONEY),
+        ("discount_ghs", MONEY),
+        ("promo_code", StringType()),
+        ("order_ts", TimestampNTZType()),
+        ("channel", StringType()),
+        ("city", StringType()),
+        ("status", StringType()),
         ("exported_at", TimestampNTZType()),
     )
 
 
 CLICKSTREAM_OLD = _clickstream(TimestampNTZType(), ("price_ghs", DoubleType()))
-CLICKSTREAM_NEW = _clickstream(
-    TimestampType(), ("price_pesewas", LongType()), ("app_version", StringType()))
+CLICKSTREAM_NEW = _clickstream(TimestampType(), ("price_pesewas", LongType()), ("app_version", StringType()))
 ORDERS_OLD = _orders(LongType())
 ORDERS_NEW = _orders(StringType())
 
@@ -56,33 +76,47 @@ CLICKSTREAM_NEW_FROM = date(2025, 7, 14)  # first full day; the shop was closed 
 ORDERS_NEW_FROM = "2025-08-02"
 
 PROMOTIONS = _struct(
-    ("promo_code", StringType()), ("promo_name", StringType()),
-    ("category", StringType()), ("hero_product_id", IntegerType()),
-    ("discount_pct", IntegerType()), ("starts_at_local", TimestampNTZType()),
+    ("promo_code", StringType()),
+    ("promo_name", StringType()),
+    ("category", StringType()),
+    ("hero_product_id", IntegerType()),
+    ("discount_pct", IntegerType()),
+    ("starts_at_local", TimestampNTZType()),
     ("ends_at_local", TimestampNTZType()),
 )
 
 # Amounts are read as text first: the list is typed by people, so a badly
 # written value must be seen and reported, not silently turned into NULL.
 CORRECTIONS = _struct(
-    ("order_id", StringType()), ("line_no", StringType()),
-    ("correct_discount_ghs", StringType()), ("reason", StringType()),
+    ("order_id", StringType()),
+    ("line_no", StringType()),
+    ("correct_discount_ghs", StringType()),
+    ("reason", StringType()),
     ("raised_on", StringType()),
 )
 
 PRODUCTS = _struct(
-    ("product_id", IntegerType()), ("product_name", StringType()),
-    ("category", StringType()), ("subcategory", StringType()),
-    ("brand", StringType()), ("list_price_ghs", MONEY),
+    ("product_id", IntegerType()),
+    ("product_name", StringType()),
+    ("category", StringType()),
+    ("subcategory", StringType()),
+    ("brand", StringType()),
+    ("list_price_ghs", MONEY),
     ("launched_on", DateType()),
 )
 
 
 def arrow_type(spark_type):
     """How a Spark type appears in a Parquet file's footer (pyarrow's names)."""
-    names = {"StringType": "string", "LongType": "int64", "IntegerType": "int32",
-             "DoubleType": "double", "TimestampNTZType": "timestamp[us]",
-             "TimestampType": "timestamp[us, tz=UTC]", "DateType": "date32[day]"}
+    names = {
+        "StringType": "string",
+        "LongType": "int64",
+        "IntegerType": "int32",
+        "DoubleType": "double",
+        "TimestampNTZType": "timestamp[us]",
+        "TimestampType": "timestamp[us, tz=UTC]",
+        "DateType": "date32[day]",
+    }
     if isinstance(spark_type, DecimalType):
         return f"decimal128({spark_type.precision}, {spark_type.scale})"
     return names[type(spark_type).__name__]

@@ -44,8 +44,7 @@ events = events.merge(products[["product_id", "category"]], on="product_id", how
 report("5. merged with products")
 
 sizes = events.memory_usage(deep=True).drop("Index").sort_values(ascending=False) / 2**20
-print(f"\n{len(files):,} files, {len(events):,} events, {disk_mb:.0f} MB on disk, "
-      f"{sizes.sum():.0f} MB as a DataFrame")
+print(f"\n{len(files):,} files, {len(events):,} events, {disk_mb:.0f} MB on disk, {sizes.sum():.0f} MB as a DataFrame")
 used = {"event_ts", "product_id", "category", "event_type"}
 print("\ncolumn                     MB   used by the report?")
 for name, mb in sizes.items():

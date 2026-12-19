@@ -4,6 +4,7 @@
 
 Works on a small copy in a temporary folder; the raw exports are only read.
 """
+
 import glob
 import shutil
 import sys
@@ -21,8 +22,14 @@ SOURCE = Path("/home/jovyan/data/dev")
 def small_copy(to):
     """The reference files and one data file of each kind."""
     orders = sorted((SOURCE / "orders").glob("*/*.parquet"))
-    picks = [next((SOURCE / "clickstream").glob("year=*/month=*/*.parquet")), next((SOURCE / "clickstream").glob("ingest_date=*/*.parquet")),
-             orders[0], orders[-1], *(SOURCE / "reference").iterdir(), *(SOURCE / "corrections").iterdir()]
+    picks = [
+        next((SOURCE / "clickstream").glob("year=*/month=*/*.parquet")),
+        next((SOURCE / "clickstream").glob("ingest_date=*/*.parquet")),
+        orders[0],
+        orders[-1],
+        *(SOURCE / "reference").iterdir(),
+        *(SOURCE / "corrections").iterdir(),
+    ]
     for p in picks:
         target = to / p.relative_to(SOURCE)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -41,18 +48,42 @@ def rename(old, new):
 
 NEW_EVENTS = "clickstream/ingest_date=*/*.parquet"
 CASES = {  # what is done to the copy, and words the message must contain
-    "column renamed": (lambda r: change(r, NEW_EVENTS, rename("product_id", "sku_id")), ["'product_id'", "'sku_id'", "ingest_date="]),
-    "column retyped": (lambda r: change(r, NEW_EVENTS, lambda t: t.set_column(
-        t.column_names.index("product_id"), "product_id", t["product_id"].cast("string"))), ["'product_id'", "found string"]),
-    "column missing": (lambda r: change(r, "orders/*/*.parquet", lambda t: t.drop_columns(["quantity"])), ["'quantity'", "found nothing"]),
-    "column added": (lambda r: change(r, "orders/*/*.parquet", lambda t: t.append_column("extra", t["quantity"])), ["'extra'", "expected nothing"]),
-    "file cut short": (lambda r: (lambda p: p.write_bytes(p.read_bytes()[:-100]))(next(r.glob(NEW_EVENTS))), ["damaged or incomplete", "ingest_date="]),
+    "column renamed": (
+        lambda r: change(r, NEW_EVENTS, rename("product_id", "sku_id")),
+        ["'product_id'", "'sku_id'", "ingest_date="],
+    ),
+    "column retyped": (
+        lambda r: change(
+            r,
+            NEW_EVENTS,
+            lambda t: t.set_column(t.column_names.index("product_id"), "product_id", t["product_id"].cast("string")),
+        ),
+        ["'product_id'", "found string"],
+    ),
+    "column missing": (
+        lambda r: change(r, "orders/*/*.parquet", lambda t: t.drop_columns(["quantity"])),
+        ["'quantity'", "found nothing"],
+    ),
+    "column added": (
+        lambda r: change(r, "orders/*/*.parquet", lambda t: t.append_column("extra", t["quantity"])),
+        ["'extra'", "expected nothing"],
+    ),
+    "file cut short": (
+        lambda r: (lambda p: p.write_bytes(p.read_bytes()[:-100]))(next(r.glob(NEW_EVENTS))),
+        ["damaged or incomplete", "ingest_date="],
+    ),
     "empty file": (lambda r: next(r.glob(NEW_EVENTS)).write_bytes(b""), ["damaged or incomplete", "ingest_date="]),
     "unknown file": (lambda r: (r / "orders/notes.txt").write_text("hi"), ["orders/notes.txt"]),
-    "corrections missing": (lambda r: (r / "corrections/finance_corrections.csv").unlink(), ["finance_corrections.csv: missing"]),
+    "corrections missing": (
+        lambda r: (r / "corrections/finance_corrections.csv").unlink(),
+        ["finance_corrections.csv: missing"],
+    ),
     "promotions missing": (lambda r: (r / "reference/promotions.csv").unlink(), ["promotions.csv: missing"]),
     "products missing": (lambda r: (r / "reference/products.parquet").unlink(), ["products.parquet: missing"]),
-    "corrections empty": (lambda r: (r / "corrections/finance_corrections.csv").write_text(""), ["finance_corrections.csv: header"]),
+    "corrections empty": (
+        lambda r: (r / "corrections/finance_corrections.csv").write_text(""),
+        ["finance_corrections.csv: header"],
+    ),
     "no orders": (lambda r: shutil.rmtree(r / "orders"), ["no orders files"]),
     "wrong folder": (shutil.rmtree, ["does not exist"]),
 }
@@ -76,5 +107,6 @@ if __name__ == "__main__":
                 message = f"unclear error {type(e).__name__}: {e}"
             passed = message.startswith("STOPPED") and all(w in message for w in words)
             bad += not passed
-            print(f"{'PASS' if passed else 'FAIL'}  {name}: {message if not passed else ' / '.join(x.strip() for x in message.splitlines()[3:])[:170]}", flush=True)
+            shown = " / ".join(x.strip() for x in message.splitlines()[3:])[:170] if passed else message
+            print(f"{'PASS' if passed else 'FAIL'}  {name}: {shown}", flush=True)
     sys.exit(1 if bad else 0)

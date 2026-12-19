@@ -1,0 +1,12 @@
+# Formatting and lint rules for this folder: `ruff format .` and `ruff check .`
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = [".tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "C90"]
+ignore = ["E402"]  # jobs add the project folder to the path before importing lib
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12

@@ -11,13 +11,15 @@ import argparse
 import sys
 
 sys.path.insert(0, "/home/jovyan/work")
-from lib import job, tables as T  # noqa: E402
+from lib import job  # noqa: E402
+from lib import tables as T
 from lib.session import get_spark  # noqa: E402
 
 JOB = "group_events_by_product"
 
 
 def state(spark, table):
+    """The files in use and the current version, to show that neither changes."""
     files = {tuple(r) for r in spark.sql(f"SELECT file_path, record_count FROM {table}.files").collect()}
     return files, T.current_snapshot(spark, table)
 

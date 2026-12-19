@@ -4,6 +4,7 @@
 Writes tests/output/hourly_sales.csv. Cancelled and returned lines are left
 out; delivered and pending count. The wholesale customer is kept in separate columns.
 """
+
 import sys
 
 sys.path.insert(0, "/home/jovyan/work")
@@ -25,5 +26,7 @@ df = spark.sql("""
     WHERE status NOT IN ('cancelled', 'returned') GROUP BY 1, 2, 3 ORDER BY 1, 2, 3""").na.fill(0)
 pdf = df.toPandas()
 pdf.to_csv("/home/jovyan/work/tests/output/hourly_sales.csv", index=False)
-print(len(pdf), "rows"); print(pdf.groupby("category")[["retail_orders"]].sum()); print(pdf.head(3))
+print(len(pdf), "rows")
+print(pdf.groupby("category")[["retail_orders"]].sum())
+print(pdf.head(3))
 spark.stop()

@@ -19,13 +19,15 @@ import sys
 import time
 
 sys.path.insert(0, "/home/jovyan/work")
-from lib import job, maintenance as M, month  # noqa: E402
+from lib import job, month  # noqa: E402
+from lib import maintenance as M
 from lib.session import get_spark  # noqa: E402
 
 JOB, STEPS = "maintain_tables", ["look", "compact", "expire", "orphans"]
 
 
 def parse_args():
+    """Command-line options, refusing any that could harm the tables."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--steps", required=True, help="comma-separated")
@@ -44,6 +46,7 @@ def parse_args():
 
 
 def look(spark, table, args):
+    """Say what the other steps would do. Changes nothing."""
     if table.endswith(".events"):
         todo = M.months_to_compact(spark, table)
         print(f"    would compact {len(todo)} months: {', '.join(f'{m:%Y-%m}' for m in todo)}", flush=True)
@@ -52,21 +55,27 @@ def look(spark, table, args):
 
 
 def compact(spark, table, args):
+    """Rewrite old layouts and merge small files."""
     if not table.endswith(".events"):
         print(f"    {M.compact_small(spark, table)}", flush=True)
         return
     for m in M.months_to_compact(spark, table):
         t0 = time.time()
         r = M.compact_events(spark, table, m)
-        print(f"    {m:%Y-%m}: {r['rewritten_data_files_count']} files -> {r['added_data_files_count']} "
-              f"in {time.time() - t0:.0f}s", flush=True)
+        print(
+            f"    {m:%Y-%m}: {r['rewritten_data_files_count']} files -> {r['added_data_files_count']} "
+            f"in {time.time() - t0:.0f}s",
+            flush=True,
+        )
 
 
 def expire(spark, table, args):
+    """Forget old versions, keeping the newest and every tagged one."""
     print(f"    {M.expire(spark, table, args.keep_days, args.keep_last)}", flush=True)
 
 
 def orphans(spark, table, args):
+    """Delete files no version uses."""
     print(f"    deleted {len(M.orphans(spark, table, args.orphan_hours, delete=True))} files", flush=True)
 
 
@@ -74,8 +83,13 @@ def main():
     args = parse_args()
     spark = get_spark(f"{JOB}-{args.namespace}")
     month.configure(spark)
-    with job.logged_run(spark, args.namespace, JOB, f"steps={','.join(args.steps)} keep_days={args.keep_days} "
-                        f"keep_last={args.keep_last} orphan_hours={args.orphan_hours}") as run:
+    with job.logged_run(
+        spark,
+        args.namespace,
+        JOB,
+        f"steps={','.join(args.steps)} keep_days={args.keep_days} "
+        f"keep_last={args.keep_last} orphan_hours={args.orphan_hours}",
+    ) as run:
         for name in M.TABLES:
             table = f"lake.{args.namespace}.{name}"
             tagged, before = M.tags(spark, table), M.stats(spark, table)

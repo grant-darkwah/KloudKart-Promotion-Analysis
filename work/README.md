@@ -26,6 +26,26 @@ corrections. `tests/check_fresh_build.sh` checks this on the small copy.
 | Run maintenance | `jobs/maintain_tables.py --namespace kloudkart --steps compact,expire,orphans` |
 | Something failed | `runbooks/recovery.md` |
 
+## Tests
+
+Run one at a time. Each prints PASS or FAIL for every check.
+
+| Test | What it proves |
+|---|---|
+| `tests/check_rules.py` | Every cleaning decision in `data_findings.md` holds in the tables |
+| `tests/check_promotions.py` | Promotion figures equal a separate calculation (run `experiments/hourly_sales.py` first) |
+| `tests/test_month_rerun.sh` | Redoing a month gives the same rows and leaves other months alone |
+| `tests/check_fresh_build.sh` | A build from empty tables keeps the figures from before the corrections |
+| `tests/check_bad_files.py` | 13 kinds of bad raw file are stopped with a clear message |
+| `tests/check_missing_data.py`, `tests/drill_missing_data.sh` | Missing raw data is stopped |
+| `tests/check_correction_reason.py` | Adding the reason column changed nothing else |
+| `tests/check_maintenance.py`, `tests/check_months_to_compact.py` | Maintenance changes no row and picks the right months |
+| `tests/check_single_machine.py` | The single-machine rebuild gives the same rows |
+| `tests/compare_with_real.sh` | Months built by the current code equal the real tables |
+| `tests/drill_kill.sh` | Rehearses a killed job on a test copy |
+
+Formatting and lint rules are in `pyproject.toml`: `ruff format .` and `ruff check .`
+
 ## Where things are
 
 | Folder or file | What it holds |

@@ -16,22 +16,36 @@ def read_orders(spark, root):
     new = [str(p) for p in folders if p.name.split("=")[1] >= S.ORDERS_NEW_FROM]
 
     def read(schema, paths):
-        return (spark.read.schema(schema).parquet(*paths)
-                .withColumn("export", F.regexp_extract(F.input_file_name(), r"export_date=([\d-]+)", 1))
-                .withColumn("customer_raw", F.col("customer_id").cast("string"))
-                .drop("customer_id"))
+        return (
+            spark.read.schema(schema)
+            .parquet(*paths)
+            .withColumn("export", F.regexp_extract(F.input_file_name(), r"export_date=([\d-]+)", 1))
+            .withColumn("customer_raw", F.col("customer_id").cast("string"))
+            .drop("customer_id")
+        )
 
     return read(S.ORDERS_OLD, old).unionByName(read(S.ORDERS_NEW, new))
 
 
 def read_promotions(spark, root):
-    return spark.read.schema(S.PROMOTIONS).option("header", True).option("mode", "FAILFAST").option(
-        "timestampNTZFormat", "yyyy-MM-dd HH:mm").csv(str(Path(root, "reference", "promotions.csv")))
+    """Marketing's promotion calendar."""
+    return (
+        spark.read.schema(S.PROMOTIONS)
+        .option("header", True)
+        .option("mode", "FAILFAST")
+        .option("timestampNTZFormat", "yyyy-MM-dd HH:mm")
+        .csv(str(Path(root, "reference", "promotions.csv")))
+    )
 
 
 def read_corrections(spark, root):
-    return spark.read.schema(S.CORRECTIONS).option("header", True).option("mode", "FAILFAST").csv(
-        str(Path(root, "corrections", "finance_corrections.csv")))
+    """Finance's correction list, as text (see schemas.CORRECTIONS)."""
+    return (
+        spark.read.schema(S.CORRECTIONS)
+        .option("header", True)
+        .option("mode", "FAILFAST")
+        .csv(str(Path(root, "corrections", "finance_corrections.csv")))
+    )
 
 
 def read_events(spark, root):
@@ -43,22 +57,29 @@ def read_events(spark, root):
     clicks = Path(root, "clickstream")
 
     def read(schema, pattern, platform):
-        return (spark.read.schema(schema).parquet(*map(str, sorted(clicks.glob(pattern))))
-                .withColumn("event_ts", F.col("event_ts").cast("timestamp_ntz"))
-                .withColumn("platform", F.lit(platform))
-                .withColumn("folder", F.regexp_extract(F.input_file_name(), r"clickstream/(.+)/[^/]+$", 1)))
+        return (
+            spark.read.schema(schema)
+            .parquet(*map(str, sorted(clicks.glob(pattern))))
+            .withColumn("event_ts", F.col("event_ts").cast("timestamp_ntz"))
+            .withColumn("platform", F.lit(platform))
+            .withColumn("folder", F.regexp_extract(F.input_file_name(), r"clickstream/(.+)/[^/]+$", 1))
+        )
 
-    return (read(S.CLICKSTREAM_OLD, "year=*/month=*", "old")
-            .unionByName(read(S.CLICKSTREAM_NEW, "ingest_date=*", "new"), allowMissingColumns=True))
+    return read(S.CLICKSTREAM_OLD, "year=*/month=*", "old").unionByName(
+        read(S.CLICKSTREAM_NEW, "ingest_date=*", "new"), allowMissingColumns=True
+    )
 
 
 def read_products(spark, root):
+    """The product catalogue."""
     return spark.read.schema(S.PRODUCTS).parquet(str(Path(root, "reference", "products.parquet")))
 
 
 # --- Month-scoped reading for the pipeline ---------------------------------
 
+
 def add_months(d, n):
+    """The first day of the month `n` months after `d`."""
     y, m = divmod(d.month - 1 + n, 12)
     return d.replace(year=d.year + y, month=m + 1, day=1)
 
@@ -97,10 +118,17 @@ def files_for_month(files, source, month, first_month, last_month):
 
 
 def read_files(spark, schema, paths):
+    """The given files with one explicit schema, and each row's file in `source_file`."""
     if not paths:
         return spark.createDataFrame([], schema).withColumn("source_file", F.lit(None).cast("string"))
-    return (spark.read.schema(schema).parquet(*paths)
-            .withColumn("_path", F.input_file_name())
-            # From "clickstream/" or "orders/" onwards. Not a regular expression: that took 20 s a month.
-            .withColumn("source_file", F.expr("substring(_path, greatest(instr(_path, '/clickstream/'), instr(_path, '/orders/')) + 1)"))
-            .drop("_path"))
+    return (
+        spark.read.schema(schema)
+        .parquet(*paths)
+        .withColumn("_path", F.input_file_name())
+        # From "clickstream/" or "orders/" onwards. Not a regular expression: that took 20 s a month.
+        .withColumn(
+            "source_file",
+            F.expr("substring(_path, greatest(instr(_path, '/clickstream/'), instr(_path, '/orders/')) + 1)"),
+        )
+        .drop("_path")
+    )

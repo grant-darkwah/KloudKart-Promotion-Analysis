@@ -24,6 +24,7 @@ class Run:
 
 @contextmanager
 def logged_run(spark, ns, name, message):
+    """Log the start and end of a job's work; see the top of this file."""
     run = Run(uuid.uuid4().hex[:12])
     try:
         T.log(spark, ns, run.id, name, "started", message=message)

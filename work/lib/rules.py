@@ -10,8 +10,13 @@ HISTORY_START = "2024-10-01 00:00:00"
 HISTORY_END = "2026-10-01 00:00:00"  # exclusive
 
 # One set of event names, the new platform's (F-02, user decision).
-OLD_EVENT_TYPES = {"page_view": "view", "cart_add": "add_to_cart", "search": "search",
-                   "wishlist": "wishlist", "purchase": "purchase"}
+OLD_EVENT_TYPES = {
+    "page_view": "view",
+    "cart_add": "add_to_cart",
+    "search": "search",
+    "wishlist": "wishlist",
+    "purchase": "purchase",
+}
 NEW_EVENT_TYPES = {t: t for t in ("view", "add_to_cart", "search", "wishlist", "purchase")}
 
 # Values that change a number if they change. Anything else stops the run.
@@ -27,8 +32,7 @@ APP_CLOCK_LAST_EXPORT = date(2026, 5, 2)
 
 # Reviewed wholesale customers (F-03, user decision: a named list, not a rule).
 WHOLESALE_CUSTOMERS = [
-    (100001, "Orders up to 200 of an item, 11,849 orders, 35% of revenue (data_findings F-03)",
-     "2026-12-17"),
+    (100001, "Orders up to 200 of an item, 11,849 orders, 35% of revenue (data_findings F-03)", "2026-12-17"),
 ]
 
 # Event prices are the price paid: list price less up to 40% promotion

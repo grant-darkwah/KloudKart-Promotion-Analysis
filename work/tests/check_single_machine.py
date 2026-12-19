@@ -5,6 +5,7 @@
 Compares a row count and a hash of every row, per month, for the months in the folder.
 For rejects the raw_record text is left out: the two engines write JSON differently.
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -32,11 +33,18 @@ for table, month in (("events", "event_ts"), ("order_lines", "order_ts"), ("reje
     got = {}
     for name, df in (("real", real.where(wanted)), ("mine", mine)):
         hashed = df.selectExpr(f"date_format({month}, 'yyyy-MM') AS m", f"xxhash64({', '.join(cols)}) AS h")
-        got[name] = {r.m: (r.n, r.h) for r in hashed.groupBy("m").agg(
-            F.count("*").alias("n"), F.sum(F.col("h").cast("decimal(38,0)")).alias("h")).collect()}
+        got[name] = {
+            r.m: (r.n, r.h)
+            for r in hashed.groupBy("m")
+            .agg(F.count("*").alias("n"), F.sum(F.col("h").cast("decimal(38,0)")).alias("h"))
+            .collect()
+        }
     different = [m for m in months if got["real"].get(m) != got["mine"].get(m)]
     bad += len(different)
     rows = sum(n for n, _ in got["mine"].values())
-    print(f"{'DIFFERENT ' + str(different) if different else 'SAME'}  {table}: {len(months)} month(s), {rows:,} rows", flush=True)
+    print(
+        f"{'DIFFERENT ' + str(different) if different else 'SAME'}  {table}: {len(months)} month(s), {rows:,} rows",
+        flush=True,
+    )
 spark.stop()
 sys.exit(1 if bad else 0)

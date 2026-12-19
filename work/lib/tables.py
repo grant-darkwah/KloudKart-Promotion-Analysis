@@ -19,7 +19,8 @@ TABLES = {
         session_id     STRING,
         customer_id    BIGINT    COMMENT 'NULL for shoppers who were not logged in',
         product_id     INT,
-        event_type     STRING    COMMENT 'view, add_to_cart, search, wishlist, purchase (new platform names on both platforms)',
+        event_type     STRING
+            COMMENT 'view, add_to_cart, search, wishlist, purchase (new platform names on both platforms)',
         event_ts       TIMESTAMP_NTZ COMMENT 'When it happened, Ghana time (= UTC)',
         price_ghs      DECIMAL(12,2) COMMENT 'Price shown or paid, in cedis, on both platforms',
         device         STRING,
@@ -71,6 +72,7 @@ PRODUCT_GROUP = 100
 
 
 def create_tables(spark, ns):
+    """Create any curated table that does not exist yet."""
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS lake.{ns}")
     new_events = not spark.catalog.tableExists(f"lake.{ns}.events")
     for name, columns in TABLES.items():
@@ -81,8 +83,9 @@ def create_tables(spark, ns):
         group_events_by_product(spark, ns)
     spark.sql(f"""CREATE TABLE IF NOT EXISTS lake.{ns}.wholesale_customers (
                     customer_id BIGINT, reason STRING, added_on DATE) USING iceberg""")
-    spark.createDataFrame(R.WHOLESALE_CUSTOMERS, "customer_id bigint, reason string, added_on string") \
-        .withColumn("added_on", F.to_date("added_on")).createOrReplaceTempView("_wholesale_seed")
+    spark.createDataFrame(R.WHOLESALE_CUSTOMERS, "customer_id bigint, reason string, added_on string").withColumn(
+        "added_on", F.to_date("added_on")
+    ).createOrReplaceTempView("_wholesale_seed")
     spark.sql(f"""MERGE INTO lake.{ns}.wholesale_customers t USING _wholesale_seed s
                   ON t.customer_id = s.customer_id WHEN NOT MATCHED THEN INSERT *""")
     spark.sql(f"""CREATE TABLE IF NOT EXISTS lake.{ns}.run_log (
@@ -108,11 +111,14 @@ def group_events_by_product(spark, ns):
     as they are, and each month moves to the new layout when it is next rebuilt."""
     if has_product_groups(spark, f"lake.{ns}.events"):
         return False
-    spark.sql(f"ALTER TABLE lake.{ns}.events ADD PARTITION FIELD truncate({PRODUCT_GROUP}, product_id) AS product_group")
+    spark.sql(
+        f"ALTER TABLE lake.{ns}.events ADD PARTITION FIELD truncate({PRODUCT_GROUP}, product_id) AS product_group"
+    )
     return True
 
 
 def has_product_groups(spark, table):
+    """Is this events table already grouped by product?"""
     return "product_group" in spark.table(f"{table}.files").schema["partition"].dataType.names
 
 
@@ -132,18 +138,31 @@ def replace_month(df, table, month, next_month, run_id):
         else:
             # No shuffle before the write: the rows are one month and already evenly spread.
             df = df.coalesce(WRITE_TASKS[name])
-        writer = (df.writeTo(table)
-                  .option("distribution-mode", "none").option("fanout-enabled", "true"))
+        writer = df.writeTo(table).option("distribution-mode", "none").option("fanout-enabled", "true")
     writer.option("snapshot-property.run-id", run_id).overwrite(condition)
 
 
 def current_snapshot(spark, table):
+    """The ID of the version readers see."""
     # The version in use, which after a rollback is not the newest one.
     row = spark.sql(f"SELECT snapshot_id FROM {table}.refs WHERE name = 'main'").first()
     return row.snapshot_id if row else None
 
 
 def log(spark, ns, run_id, job, step, month=None, read=None, curated=None, rejected=None, details=None, message=None):
-    row = [(run_id, job, step, datetime.now(timezone.utc), month, read, curated, rejected,
-            json.dumps(details) if details else None, message)]
+    """Add one row to run_log."""
+    row = [
+        (
+            run_id,
+            job,
+            step,
+            datetime.now(timezone.utc),
+            month,
+            read,
+            curated,
+            rejected,
+            json.dumps(details) if details else None,
+            message,
+        )
+    ]
     spark.createDataFrame(row, spark.table(f"lake.{ns}.run_log").schema).writeTo(f"lake.{ns}.run_log").append()

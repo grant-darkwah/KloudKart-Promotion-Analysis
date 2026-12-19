@@ -6,23 +6,37 @@ and each step here also checks that the tags are still there afterwards.
 
 from datetime import date, datetime, timedelta, timezone
 
-from lib import raw, tables as T
+from lib import raw
+from lib import tables as T
 
 TABLES = ["events", "order_lines", "rejects", "run_log"]
 MIN_FILES = 5  # merge a partition of the other tables once it has this many files
 
 
 def tags(spark, table):
-    return {(r.name, r.snapshot_id) for r in spark.sql(f"SELECT name, snapshot_id FROM {table}.refs WHERE type = 'TAG'").collect()}
+    """Every tag and the version it names."""
+    return {
+        (r.name, r.snapshot_id)
+        for r in spark.sql(f"SELECT name, snapshot_id FROM {table}.refs WHERE type = 'TAG'").collect()
+    }
 
 
 def stats(spark, table):
     """What the current version holds, and what is kept for older versions too."""
-    now = spark.sql(f"SELECT count(*) files, coalesce(sum(record_count), 0) n, coalesce(sum(file_size_in_bytes), 0) / 1e6 mb FROM {table}.files").first()
+    now = spark.sql(
+        f"SELECT count(*) files, coalesce(sum(record_count), 0) n, coalesce(sum(file_size_in_bytes), 0) / 1e6 mb "
+        f"FROM {table}.files"
+    ).first()
     kept = spark.sql(f"""SELECT count(*) files, coalesce(sum(b), 0) / 1e6 mb
                          FROM (SELECT DISTINCT file_path, file_size_in_bytes b FROM {table}.all_data_files)""").first()
-    return {"rows": now.n, "files": now.files, "mb": round(now.mb, 1), "files_all_versions": kept.files,
-            "mb_all_versions": round(kept.mb, 1), "snapshots": spark.table(f"{table}.snapshots").count()}
+    return {
+        "rows": now.n,
+        "files": now.files,
+        "mb": round(now.mb, 1),
+        "files_all_versions": kept.files,
+        "mb_all_versions": round(kept.mb, 1),
+        "snapshots": spark.table(f"{table}.snapshots").count(),
+    }
 
 
 def months_to_compact(spark, table):
@@ -43,24 +57,36 @@ def compact_events(spark, table, month):
     """Rewrite one month into one file per product group, sorted by time, in one commit.
     Sorting in 8 pieces lets all CPUs help: 66 s a month against 90 s."""
     nxt = raw.add_months(month, 1)
-    return spark.sql(f"""CALL lake.system.rewrite_data_files(
+    return (
+        spark.sql(f"""CALL lake.system.rewrite_data_files(
         table => '{table}', strategy => 'sort', sort_order => 'event_ts',
         where => "event_ts >= TIMESTAMP_NTZ '{month} 00:00:00' AND event_ts < TIMESTAMP_NTZ '{nxt} 00:00:00'",
         options => map('rewrite-all', 'true', 'max-concurrent-file-group-rewrites', '4',
-                       'shuffle-partitions-per-file', '8'))""").first().asDict()
+                       'shuffle-partitions-per-file', '8'))""")
+        .first()
+        .asDict()
+    )
 
 
 def compact_small(spark, table):
     """Merge partitions that have collected several small files."""
-    return spark.sql(f"""CALL lake.system.rewrite_data_files(table => '{table}',
-        options => map('min-input-files', '{MIN_FILES}'))""").first().asDict()
+    return (
+        spark.sql(f"""CALL lake.system.rewrite_data_files(table => '{table}',
+        options => map('min-input-files', '{MIN_FILES}'))""")
+        .first()
+        .asDict()
+    )
 
 
 def expire(spark, table, keep_days, keep_last):
     """Forget versions older than keep_days, except the newest keep_last and any tagged one."""
     before = datetime.now(timezone.utc) - timedelta(days=keep_days)
-    return spark.sql(f"""CALL lake.system.expire_snapshots(table => '{table}',
-        older_than => TIMESTAMP '{before:%Y-%m-%d %H:%M:%S}', retain_last => {keep_last})""").first().asDict()
+    return (
+        spark.sql(f"""CALL lake.system.expire_snapshots(table => '{table}',
+        older_than => TIMESTAMP '{before:%Y-%m-%d %H:%M:%S}', retain_last => {keep_last})""")
+        .first()
+        .asDict()
+    )
 
 
 def orphans(spark, table, older_than_hours, delete):

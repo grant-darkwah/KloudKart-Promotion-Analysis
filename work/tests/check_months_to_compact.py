@@ -1,12 +1,14 @@
 """Does maintenance find exactly the months that need compacting? Works on a scratch table it makes and drops.
 
-    spark-submit /home/jovyan/work/tests/check_months_to_compact.py
+spark-submit /home/jovyan/work/tests/check_months_to_compact.py
 """
+
 import sys
 from datetime import date
 
 sys.path.insert(0, "/home/jovyan/work")
-from lib import maintenance as M, tables as T  # noqa: E402
+from lib import maintenance as M  # noqa: E402
+from lib import tables as T
 from lib.session import get_spark  # noqa: E402
 
 spark = get_spark("check-months-to-compact")
@@ -28,7 +30,10 @@ def add(month):
 
 spark.sql(f"CREATE NAMESPACE lake.{NS}")  # fails if it exists, so nothing of anyone's is dropped
 try:
-    spark.sql(f"CREATE TABLE {E} (event_id STRING, product_id INT, event_ts TIMESTAMP_NTZ) USING iceberg PARTITIONED BY (months(event_ts))")
+    spark.sql(
+        f"CREATE TABLE {E} (event_id STRING, product_id INT, event_ts TIMESTAMP_NTZ) "
+        "USING iceberg PARTITIONED BY (months(event_ts))"
+    )
     add(JAN), add(FEB)
     ok("layout never changed: nothing to do", M.months_to_compact(spark, E), [])
     T.group_events_by_product(spark, NS)

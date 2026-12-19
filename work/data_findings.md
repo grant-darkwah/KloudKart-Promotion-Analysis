@@ -24,7 +24,6 @@ calendar are clean, and every product in orders and events is in the catalogue.
 | Raw events, 9,229 files | 107,923,388 | | |
 | Second delivery of February 2026 events | 107,493,893 | -429,495 | Exact repeat delivered in the 16 February 2026 folder |
 | Events outside 1 Oct 2024 to 30 Sep 2026 | 107,493,310 | -583 | Outside the history period |
-
 | **Curated order lines** (`lake.kloudkart.order_lines`) | **5,089,479** | | 5,310,290 raw = 5,089,479 curated + 220,811 rejected, difference 0 |
 | **Curated events** (`lake.kloudkart.events`) | **107,493,310** | | 107,923,388 raw = 107,493,310 curated + 430,078 rejected, difference 0 |
 

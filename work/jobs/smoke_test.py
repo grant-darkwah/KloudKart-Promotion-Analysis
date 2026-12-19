@@ -24,13 +24,12 @@ spark.sql(f"CREATE TABLE {TABLE} (id INT, note STRING) USING iceberg")
 spark.sql(f"INSERT INTO {TABLE} VALUES (1, 'first'), (2, 'second')")
 spark.sql(f"UPDATE {TABLE} SET note = 'corrected' WHERE id = 2")
 
-snapshots = spark.sql(
-    f"SELECT snapshot_id, operation FROM {TABLE}.snapshots ORDER BY committed_at"
-).collect()
+snapshots = spark.sql(f"SELECT snapshot_id, operation FROM {TABLE}.snapshots ORDER BY committed_at").collect()
 print("Snapshots     :", [s.operation for s in snapshots])
 
 
 def note_for_2(version=""):
+    """The note on row 2, now or at an earlier version."""
     return spark.sql(f"SELECT note FROM {TABLE} {version} WHERE id = 2").first().note
 
 

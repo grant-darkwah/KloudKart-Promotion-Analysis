@@ -6,7 +6,6 @@ Run from resources/:
     docker compose exec spark python /home/jovyan/work/experiments/inventory_files.py /home/jovyan/data/history
 """
 
-import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -29,12 +28,13 @@ for source in ("clickstream", "orders"):
         groups[(schema, codec)].append((str(p.relative_to(root)), p.stat().st_size, f.metadata.num_rows))
 
     total = sum(r for g in groups.values() for *_, r in g)
-    print(f"\n=== {source}: {sum(map(len, groups.values())):,} files, {total:,} rows, "
-          f"{len(groups)} distinct schema(s)")
+    print(f"\n=== {source}: {sum(map(len, groups.values())):,} files, {total:,} rows, {len(groups)} distinct schema(s)")
     for i, ((schema, codec), files) in enumerate(sorted(groups.items(), key=lambda kv: kv[1][0][0]), 1):
         sizes = sorted(s for _, s, _ in files)
-        print(f"\n--- schema {i}: {len(files):,} files, {sum(r for *_, r in files):,} rows, "
-              f"{sum(sizes) / 2**20:,.0f} MB, codec {codec}")
+        print(
+            f"\n--- schema {i}: {len(files):,} files, {sum(r for *_, r in files):,} rows, "
+            f"{sum(sizes) / 2**20:,.0f} MB, codec {codec}"
+        )
         print(f"    file size min/median/max: {sizes[0]:,} / {sizes[len(sizes) // 2]:,} / {sizes[-1]:,} bytes")
         print(f"    first: {files[0][0]}\n    last:  {files[-1][0]}")
         for name, typ in schema:

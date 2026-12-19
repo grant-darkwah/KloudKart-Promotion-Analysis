@@ -27,12 +27,12 @@ class ContractError(Exception):
 @dataclass(frozen=True)
 class RawFile:
     path: str
-    source: str      # events | orders
-    platform: str    # old | new
+    source: str  # events | orders
+    platform: str  # old | new
     folder_date: date
     rows: int
     first_ts: datetime | None = None  # orders only: earliest and latest order_ts in the file,
-    last_ts: datetime | None = None   # from its footer. None = not recorded, so never skip it
+    last_ts: datetime | None = None  # from its footer. None = not recorded, so never skip it
 
 
 PATTERNS = [
@@ -41,11 +41,12 @@ PATTERNS = [
     (re.compile(r"orders/export_date=(\d{4})-(\d{2})-(\d{2})/[^/]+\.parquet$"), "orders", None),
 ]
 EXPECTED = {
-    ("events", "old"): S.CLICKSTREAM_OLD, ("events", "new"): S.CLICKSTREAM_NEW,
-    ("orders", "old"): S.ORDERS_OLD, ("orders", "new"): S.ORDERS_NEW,
+    ("events", "old"): S.CLICKSTREAM_OLD,
+    ("events", "new"): S.CLICKSTREAM_NEW,
+    ("orders", "old"): S.ORDERS_OLD,
+    ("orders", "new"): S.ORDERS_NEW,
 }
-REFERENCE = {"reference/products.parquet", "reference/promotions.csv",
-             "corrections/finance_corrections.csv"}
+REFERENCE = {"reference/products.parquet", "reference/promotions.csv", "corrections/finance_corrections.csv"}
 
 
 def _classify(relative):
@@ -94,7 +95,12 @@ def _inspect(item):
     try:
         return item, *_read_footer(path, source, platform)
     except (pa.ArrowInvalid, OSError) as e:
-        return item, f"    cannot be read as Parquet, so it is damaged or incomplete: {str(e).splitlines()[0][:150]}", 0, (None, None)
+        return (
+            item,
+            f"    cannot be read as Parquet, so it is damaged or incomplete: {str(e).splitlines()[0][:150]}",
+            0,
+            (None, None),
+        )
 
 
 def _read_footer(path, source, platform):
@@ -105,25 +111,25 @@ def _read_footer(path, source, platform):
     return problem, rows, span
 
 
-def check_raw_files(root):
-    """Return every raw data file, or raise ContractError listing every problem."""
-    root = Path(root)
-    if not root.is_dir():
-        raise ContractError(f"STOPPED: the raw data folder {root} does not exist.\nNothing was read or written. Check --data.")
-    problems, found = [], []
+def _find_files(root):
+    """Every data file with what it is, and a problem for each file that is not recognised."""
+    found, problems = [], []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root).as_posix()
-        if p.is_dir() or any(part.startswith((".", "_")) for part in p.relative_to(root).parts):
-            continue
-        if rel in REFERENCE:
+        hidden = any(part.startswith((".", "_")) for part in p.relative_to(root).parts)
+        if p.is_dir() or hidden or rel in REFERENCE:
             continue
         kind = _classify(rel)
         if kind is None:
             problems.append(f"  {rel}: not a file or folder this pipeline knows")
         else:
             found.append((str(p), *kind))
+    return found, problems
 
-    files = []
+
+def _check_contents(root, found):
+    """Open every data file once: the good ones, and a problem for each bad one."""
+    files, problems = [], []
     # Processes, not threads: reading footers is Python work, which threads cannot share out.
     with ProcessPoolExecutor(4, mp_context=get_context("spawn")) as pool:
         for (path, source, platform, folder_date), problem, rows, span in pool.map(_inspect, found, chunksize=200):
@@ -132,9 +138,16 @@ def check_raw_files(root):
                 problems.append(f"  {rel} ({platform} platform {source}):\n{problem}")
             else:
                 files.append(RawFile(path, source, platform, folder_date, rows, *span))
+    return files, problems
 
-    for rel, header in (("reference/promotions.csv", S.PROMOTIONS_HEADER),
-                        ("corrections/finance_corrections.csv", S.CORRECTIONS_HEADER)):
+
+def _check_reference(root):
+    """A problem for each reference file that is missing, unreadable or has other columns."""
+    problems = []
+    for rel, header in (
+        ("reference/promotions.csv", S.PROMOTIONS_HEADER),
+        ("corrections/finance_corrections.csv", S.CORRECTIONS_HEADER),
+    ):
         if not (root / rel).is_file():
             problems.append(f"  {rel}: missing")
             continue
@@ -150,7 +163,19 @@ def check_raw_files(root):
         problems.append("  reference/products.parquet: missing")
     except (pa.ArrowInvalid, OSError) as e:
         problems.append(f"  reference/products.parquet: cannot be read as Parquet: {str(e).splitlines()[0][:150]}")
+    return problems
 
+
+def check_raw_files(root):
+    """Return every raw data file, or raise ContractError listing every problem."""
+    root = Path(root)
+    if not root.is_dir():
+        raise ContractError(
+            f"STOPPED: the raw data folder {root} does not exist.\nNothing was read or written. Check --data."
+        )
+    found, problems = _find_files(root)
+    files, bad_contents = _check_contents(root, found)
+    problems += bad_contents + _check_reference(root)
     for source in ("events", "orders"):
         if not any(kind == source for _, kind, _, _ in found):
             problems.append(f"  no {source} files at all")
@@ -158,7 +183,8 @@ def check_raw_files(root):
         raise ContractError(
             f"STOPPED: {len(problems)} problem(s) with the raw files under {root}.\n"
             "Nothing was read or written. Get correct files from the data owner, or update lib/schemas.py\n"
-            "after checking what changed:\n" + "\n".join(problems))
+            "after checking what changed:\n" + "\n".join(problems)
+        )
     return files
 
 
@@ -192,6 +218,10 @@ def check_deliveries(files, months):
     missing = {f"{m:%Y-%m}": missing_deliveries(files, m) for m in months}
     missing = {m: x for m, x in missing.items() if x}
     if missing:
-        raise ContractError("STOPPED: raw data is missing. Nothing was read or written.\n" + "\n".join(
-            f"  {m}: {len(x)} missing: {', '.join(x[:5])}{' ...' if len(x) > 5 else ''}" for m, x in missing.items())
-            + "\nGet the missing files. If they will never come, see 'Missing data' in runbooks/recovery.md.")
+        raise ContractError(
+            "STOPPED: raw data is missing. Nothing was read or written.\n"
+            + "\n".join(
+                f"  {m}: {len(x)} missing: {', '.join(x[:5])}{' ...' if len(x) > 5 else ''}" for m, x in missing.items()
+            )
+            + "\nGet the missing files. If they will never come, see 'Missing data' in runbooks/recovery.md."
+        )

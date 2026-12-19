@@ -48,5 +48,7 @@ for t in ("events", "order_lines", "rejects"):
                          summary['run-id'] AS run_id, summary['added-records'] AS added_rows,
                          summary['deleted-records'] AS deleted_rows
                   FROM lake.{ns}.{t}.snapshots
-                  WHERE snapshot_id = (SELECT snapshot_id FROM lake.{ns}.{t}.refs WHERE name = 'main')""").show(truncate=False)
+                  WHERE snapshot_id = (SELECT snapshot_id FROM lake.{ns}.{t}.refs WHERE name = 'main')""").show(
+        truncate=False
+    )
 spark.stop()

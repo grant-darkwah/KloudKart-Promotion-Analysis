@@ -16,13 +16,15 @@ import argparse
 import sys
 
 sys.path.insert(0, "/home/jovyan/work")
-from lib import corrections, job, tables as T  # noqa: E402
+from lib import corrections, job  # noqa: E402
+from lib import tables as T
 from lib.session import get_spark  # noqa: E402
 
 JOB, TAG = "apply_corrections", corrections.TAG
 
 
 def parse_args():
+    """Command-line options."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="/home/jovyan/data/history")
     ap.add_argument("--namespace", default="kloudkart")
